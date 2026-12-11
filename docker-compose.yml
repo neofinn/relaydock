@@ -1,0 +1,34 @@
+# RelayDock app stack: web app/API gateway + PostgreSQL.
+# The Docker Environment Gateway runs on your VPS: see deploy/vps/docker-compose.yml.
+# Can run on the same VPS; then put both behind deploy/vps/Caddyfile.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: relaydock
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: relaydock
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relaydock"]
+      interval: 5s
+      retries: 10
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://relaydock:${POSTGRES_PASSWORD}@db:5432/relaydock
+      RELAYDOCK_MASTER_KEY: ${RELAYDOCK_MASTER_KEY:?generate with openssl rand -base64 32}
+      APP_URL: ${APP_URL:?public https URL of the app}
+      RELAYDOCK_ALLOW_SIGNUP: ${RELAYDOCK_ALLOW_SIGNUP:-false}
+      # true when the gateway is reached over a private/loopback address (same host, Tailscale, ...)
+      RELAYDOCK_ALLOW_PRIVATE_URLS: ${RELAYDOCK_ALLOW_PRIVATE_URLS:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  pgdata:

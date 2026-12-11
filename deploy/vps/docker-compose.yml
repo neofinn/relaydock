@@ -1,0 +1,23 @@
+# Docker Environment Gateway for your VPS. Run from the repository root:
+#   docker build -t relaydock/workspace:latest apps/env-gateway/workspace-image
+#   RD_GATEWAY_SECRET=$(openssl rand -hex 32) docker compose -f deploy/vps/docker-compose.yml up -d --build
+#
+# SECURITY: the gateway holds the Docker socket, which is root-equivalent on this host.
+# Keep it bound to localhost and expose it only through TLS (Caddyfile) or a private network.
+services:
+  env-gateway:
+    build: { context: ../.., dockerfile: apps/env-gateway/Dockerfile }
+    restart: unless-stopped
+    environment:
+      RD_GATEWAY_SECRET: ${RD_GATEWAY_SECRET:?set RD_GATEWAY_SECRET (openssl rand -hex 32)}
+      RD_DEFAULT_IMAGE: ${RD_DEFAULT_IMAGE:-relaydock/workspace:latest}
+      # Comma-separated; a trailing * allows a prefix, e.g. "relaydock/workspace:*,node:*"
+      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest}
+      RD_MAX_ENVIRONMENTS: ${RD_MAX_ENVIRONMENTS:-20}
+      RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-2}
+      RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-4096}
+      # Optional stronger isolation: install gVisor and set RD_RUNTIME=runsc
+      RD_RUNTIME: ${RD_RUNTIME:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports: ["127.0.0.1:8787:8787"]

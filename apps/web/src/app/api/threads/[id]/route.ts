@@ -1,0 +1,47 @@
+import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/lib/server/db";
+import { requireUser } from "@/lib/server/auth";
+import { ApiError, body, route, type Ctx } from "@/lib/server/http";
+import { loadThread } from "@/lib/server/threads";
+import { buildTimeline } from "@/lib/server/agent/timeline";
+
+export const GET = route(async (req: Request, ctx: Ctx) => {
+  const user = await requireUser(req);
+  const { id } = await ctx.params;
+  const thread = await loadThread(user.id, id);
+  const [provider] = thread.providerConfigId
+    ? await db
+        .select({ label: schema.providerConfigs.label, model: schema.providerConfigs.model })
+        .from(schema.providerConfigs)
+        .where(eq(schema.providerConfigs.id, thread.providerConfigId))
+    : [];
+  const [project] = thread.projectId
+    ? await db.select({ id: schema.projects.id, name: schema.projects.name, envState: schema.projects.envState }).from(schema.projects).where(eq(schema.projects.id, thread.projectId))
+    : [];
+  return NextResponse.json({
+    thread: { id: thread.id, title: thread.title, status: thread.status, lastError: thread.lastError, providerKind: thread.providerKind },
+    provider: provider ?? null,
+    project: project ?? null,
+    timeline: await buildTimeline(thread.id, thread.providerKind),
+  });
+});
+
+export const PATCH = route(async (req: Request, ctx: Ctx) => {
+  const user = await requireUser(req);
+  const { id } = await ctx.params;
+  await loadThread(user.id, id);
+  const b = await body(req, z.object({ title: z.string().min(1).max(120) }));
+  await db.update(schema.threads).set({ title: b.title }).where(eq(schema.threads.id, id));
+  return NextResponse.json({ ok: true });
+});
+
+export const DELETE = route(async (req: Request, ctx: Ctx) => {
+  const user = await requireUser(req);
+  const { id } = await ctx.params;
+  const t = await loadThread(user.id, id);
+  if (t.status === "running") throw new ApiError(409, "Stop the run before deleting this chat");
+  await db.delete(schema.threads).where(eq(schema.threads.id, id));
+  return NextResponse.json({ ok: true });
+});
