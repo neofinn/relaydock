@@ -25,6 +25,13 @@ export const env = {
   get allowPrivateUrls() {
     return bool(process.env.RELAYDOCK_ALLOW_PRIVATE_URLS);
   },
+  /** Hostnames that may resolve to private addresses (e.g. the gateway container "env-gateway"). */
+  get trustedHosts() {
+    return (process.env.RELAYDOCK_TRUSTED_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+  },
   get githubClientId() {
     return process.env.GITHUB_CLIENT_ID || undefined;
   },

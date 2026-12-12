@@ -35,7 +35,7 @@ export async function assertSafeOutboundUrl(raw: string, { requireHttps = false 
   }
   if (!["https:", "http:"].includes(url.protocol)) throw new ApiError(400, "URL must be http(s)");
   if (url.username || url.password) throw new ApiError(400, "Put credentials in the key field, not the URL");
-  if (env.allowPrivateUrls) return url;
+  if (env.allowPrivateUrls || env.trustedHosts.includes(url.hostname.toLowerCase())) return url;
   if (requireHttps && url.protocol !== "https:") throw new ApiError(400, "URL must use https://");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);

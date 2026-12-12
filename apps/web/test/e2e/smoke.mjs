@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 
 const APP = process.env.APP ?? "http://127.0.0.1:3000";
-const MOCKS = process.env.MOCKS ?? "http://127.0.0.1:4010";
+const MOCKS = process.env.MOCKS ?? "http://127.0.0.1:4010"; // as seen by the web app
+const MOCKS_HOST = process.env.MOCKS_HOST ?? MOCKS; // as seen by this script
 let cookie = "";
 
 async function call(method, path, body) {
@@ -153,7 +154,7 @@ assert.match(out, /hello from relaydock/);
 assert.match(out, /1000/);
 
 step("request shape sent to the Anthropic API");
-const reqs = await (await fetch(`${MOCKS}/_requests`)).json();
+const reqs = await (await fetch(`${MOCKS_HOST}/_requests`)).json();
 const a = reqs.find((r) => r.url === "/anthropic/v1/messages");
 assert.ok([a.headers["x-api-key"], a.headers.authorization].some((v) => v?.includes("sk-ant-test-SECRET-9999")), "API key not sent");
 assert.equal(a.body.model, "claude-opus-5-5");

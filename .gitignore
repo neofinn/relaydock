@@ -7,3 +7,4 @@ dist
 !.env.example
 coverage
 next-env.d.ts
+deploy/hostinger/backups

@@ -105,4 +105,4 @@ const srv = http.createServer(async (req, res) => {
   }
   res.writeHead(404).end();
 });
-srv.listen(PORT, "127.0.0.1", () => console.log(`mocks on ${PORT}`));
+srv.listen(PORT, process.env.MOCK_HOST ?? "127.0.0.1", () => console.log(`mocks on ${PORT}`));

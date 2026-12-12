@@ -18,7 +18,8 @@ An installable iPhone PWA for an AI coding and workspace assistant. Bring your o
 | `apps/env-gateway` | Docker Environment Gateway for the VPS: creates/starts/stops/destroys per-project containers, streams command output, reads/writes files, clones repos |
 | `apps/env-gateway/workspace-image` | Default environment image (Node 22, git, Python, build tools, ripgrep) running as uid 1000 |
 | `packages/shared` | Wire protocol (zod schemas), HMAC request signing, workspace path guard |
-| `deploy/` | Compose file + Caddyfile for the VPS gateway |
+| `deploy/hostinger` | One-VPS deployment with separate containers (Caddy, web, Postgres, env gateway) + installer |
+| `deploy/vps` | Gateway-only compose file + Caddyfile for split deployments |
 
 ## Features
 
@@ -64,6 +65,10 @@ Open http://localhost:3000, create the owner account, then in **Settings** add a
 On an iPhone: open the HTTPS URL in Safari → Share → **Add to Home Screen**.
 
 ## Production
+
+**Hostinger VPS (recommended, all services in separate containers):** see [`deploy/hostinger/README.md`](deploy/hostinger/README.md). It runs `./install.sh`, which brings up Caddy (HTTPS), web, Postgres and the env gateway as separate containers on one VPS.
+
+**Split deployment (app and environments on different hosts):**
 
 **VPS (environments):**
 ```bash
