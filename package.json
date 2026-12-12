@@ -1,0 +1,15 @@
+{
+  "name": "relaydock",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @relaydock/web",
+    "dev:gateway": "npm run dev -w @relaydock/env-gateway",
+    "build": "npm run build -w @relaydock/shared && npm run build -w @relaydock/env-gateway && npm run build -w @relaydock/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @relaydock/web"
+  },
+  "engines": { "node": ">=22" }
+}

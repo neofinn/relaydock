@@ -1,0 +1,8 @@
+# Caddy obtains and renews the Let's Encrypt certificate for $DOMAIN automatically.
+{$DOMAIN} {
+	encode zstd gzip
+	# flush_interval -1 keeps Server-Sent Events (live chat, command logs) streaming.
+	reverse_proxy web:3000 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,109 @@
+# RelayDock on a Hostinger VPS: every service in its own container.
+#
+#   caddy        :80/:443  HTTPS (Let's Encrypt) -> web            (only public entry point)
+#   web          Next.js PWA + API gateway                           (internal only)
+#   db           PostgreSQL 16                                       (internal only)
+#   env-gateway  Docker Environment Gateway                          (internal only, holds the Docker socket)
+#   rd-p-*       one isolated container per project, created at runtime by env-gateway
+#
+# Usage (from this directory):  ./install.sh      — or see README.md for the manual steps.
+name: relaydock
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: relaydock/web:latest
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      env-gateway: { condition: service_started }
+    environment:
+      DATABASE_URL: postgres://relaydock:${POSTGRES_PASSWORD}@db:5432/relaydock
+      RELAYDOCK_MASTER_KEY: ${RELAYDOCK_MASTER_KEY:?set RELAYDOCK_MASTER_KEY in .env}
+      APP_URL: https://${DOMAIN}
+      RELAYDOCK_ALLOW_SIGNUP: ${RELAYDOCK_ALLOW_SIGNUP:-false}
+      # The gateway is reached at http://env-gateway:8787 on the private backend network.
+      RELAYDOCK_TRUSTED_HOSTS: env-gateway
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    networks: [edge, backend]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/auth/state').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: relaydock
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: relaydock
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relaydock"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  env-gateway:
+    build:
+      context: ../..
+      dockerfile: apps/env-gateway/Dockerfile
+    image: relaydock/env-gateway:latest
+    restart: unless-stopped
+    depends_on:
+      workspace-image: { condition: service_completed_successfully }
+    environment:
+      RD_GATEWAY_SECRET: ${RD_GATEWAY_SECRET:?set RD_GATEWAY_SECRET in .env}
+      RD_DEFAULT_IMAGE: relaydock/workspace:latest
+      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest}
+      RD_MAX_ENVIRONMENTS: ${RD_MAX_ENVIRONMENTS:-10}
+      RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-1}
+      RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-2048}
+      RD_RUNTIME: ${RD_RUNTIME:-}
+    volumes:
+      # Root-equivalent on the host: this container is never published to the internet.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [backend]
+
+  # Builds the per-project environment image, then exits. env-gateway starts after it.
+  workspace-image:
+    build:
+      context: ../../apps/env-gateway/workspace-image
+    image: relaydock/workspace:latest
+    entrypoint: ["true"]
+    restart: "no"
+    network_mode: none
+
+networks:
+  edge: {}
+  backend:
+    internal: true # no internet access for db/gateway; web reaches out via "edge"
+
+volumes:
+  pgdata: {}
+  caddy_data: {}
+  caddy_config: {}

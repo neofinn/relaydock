@@ -1,0 +1,14 @@
+# Automatic HTTPS in front of the gateway (and optionally the web app on the same VPS).
+# Replace the hostnames, point DNS at the VPS, then: caddy run --config deploy/vps/Caddyfile
+
+gateway.example.com {
+	reverse_proxy 127.0.0.1:8787 {
+		flush_interval -1
+	}
+}
+
+# relaydock.example.com {
+# 	reverse_proxy 127.0.0.1:3000 {
+# 		flush_interval -1
+# 	}
+# }
