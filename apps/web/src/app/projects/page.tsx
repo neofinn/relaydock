@@ -13,9 +13,11 @@ function stateTone(s: string) {
 }
 
 const MOBILE_IMAGE = "relaydock/workspace-mobile:latest";
+const STUDIO_IMAGE = "relaydock/workspace-studio:latest";
 const IMAGES = [
   { value: "", label: "Web, scripts, APIs (standard)" },
   { value: MOBILE_IMAGE, label: "Phone apps — Android + iOS" },
+  { value: STUDIO_IMAGE, label: "Video & marketing studio" },
 ];
 
 export default function Projects() {
@@ -71,13 +73,13 @@ export default function Projects() {
                   {gateways.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
                 </select>
               </Field>
-              <Field label="Kind of project" hint="Phone apps need the mobile image on the server (deploy/hostinger/enable-mobile.sh, or ask the technician).">
+              <Field label="Kind of project" hint="Phone apps and the studio need their image on the server (deploy/hostinger/enable-mobile.sh or enable-studio.sh, or ask the technician).">
                 <select
                   className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3"
                   value={IMAGES.some((i) => i.value === image) ? image : "custom"}
                   onChange={(e) => {
                     setImage(e.target.value === "custom" ? "relaydock/" : e.target.value);
-                    if (e.target.value === MOBILE_IMAGE && Number(memoryMb) < 4096) setMemoryMb("4096");
+                    if ((e.target.value === MOBILE_IMAGE || e.target.value === STUDIO_IMAGE) && Number(memoryMb) < 4096) setMemoryMb("4096");
                   }}
                 >
                   {IMAGES.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}

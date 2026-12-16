@@ -10,7 +10,8 @@ import { openUserConnectors } from "../mcp";
 import { abortRun, publish, setAbort } from "./bus";
 import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
-import { apiTools, environmentTools, githubTools, mcpTools, serverTools, type ToolSpec } from "./tools";
+import { isStudioImage } from "./skills";
+import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
 
@@ -98,6 +99,11 @@ function systemPrompt(opts: {
         "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Read /opt/relaydock/MOBILE.md before starting.",
         "Android APKs build right here (Capacitor or Expo prebuild + ./gradlew assembleDebug). iOS can only be compiled on macOS: prepare the ios/ project here, then build it with a GitHub Actions macos job or `eas build -p ios`, and tell the user so.",
       );
+    if (isStudioImage(opts.project.image))
+      lines.push(
+        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. Read /opt/relaydock/STUDIO.md first.",
+        "Before video, animation or marketing work, call use_skill without a name for the list, then load the matching skill and follow it. Keep telemetry off, never sign in to cloud services or upload the user's media unless they ask, and mark guesses as inference.",
+      );
   } else if (!opts.server) {
     lines.push("", "No project environment is attached to this chat, so file and command tools are unavailable. Suggest creating a project if the user needs one.");
   }
@@ -139,7 +145,9 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     [project] = await db.select().from(schema.projects).where(eq(schema.projects.id, thread.projectId));
     if (project?.gatewayId) {
       const gateway = await GatewayClient.forGateway(thread.userId, project.gatewayId);
-      specs.push(...environmentTools({ projectId: project.id, envId: project.envId, gateway }, ghToken));
+      const env = { projectId: project.id, envId: project.envId, gateway };
+      specs.push(...environmentTools(env, ghToken));
+      if (isStudioImage(project.image)) specs.push(...skillTools(env));
     }
   }
   let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null = null;

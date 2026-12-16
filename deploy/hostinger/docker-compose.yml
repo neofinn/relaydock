@@ -91,7 +91,7 @@ services:
     environment:
       RD_GATEWAY_SECRET: ${RD_GATEWAY_SECRET:?set RD_GATEWAY_SECRET in .env}
       RD_DEFAULT_IMAGE: relaydock/workspace:latest
-      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest,relaydock/workspace-mobile:latest}
+      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest,relaydock/workspace-mobile:latest,relaydock/workspace-studio:latest}
       RD_MAX_ENVIRONMENTS: ${RD_MAX_ENVIRONMENTS:-10}
       RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-1}
       RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-2048}
@@ -122,6 +122,18 @@ services:
       context: ../../apps/env-gateway/workspace-image
       target: mobile
     image: relaydock/workspace-mobile:latest
+    entrypoint: ["true"]
+    restart: "no"
+    network_mode: none
+
+  # Optional (profile "studio", turn on with ./enable-studio.sh): environment image with ffmpeg, Chromium, bun, uv,
+  # HyperFrames, reanimate, the marketing skills and Agent Reach, for video and marketing projects. About 3 GB.
+  workspace-studio-image:
+    profiles: [studio]
+    build:
+      context: ../../apps/env-gateway/workspace-image
+      target: studio
+    image: relaydock/workspace-studio:latest
     entrypoint: ["true"]
     restart: "no"
     network_mode: none

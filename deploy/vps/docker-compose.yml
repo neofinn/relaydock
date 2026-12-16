@@ -12,7 +12,7 @@ services:
       RD_GATEWAY_SECRET: ${RD_GATEWAY_SECRET:?set RD_GATEWAY_SECRET (openssl rand -hex 32)}
       RD_DEFAULT_IMAGE: ${RD_DEFAULT_IMAGE:-relaydock/workspace:latest}
       # Comma-separated; a trailing * allows a prefix, e.g. "relaydock/workspace:*,node:*"
-      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest,relaydock/workspace-mobile:latest}
+      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest,relaydock/workspace-mobile:latest,relaydock/workspace-studio:latest}
       RD_MAX_ENVIRONMENTS: ${RD_MAX_ENVIRONMENTS:-20}
       RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-2}
       RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-4096}

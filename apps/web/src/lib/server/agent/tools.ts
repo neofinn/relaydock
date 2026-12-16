@@ -8,6 +8,7 @@ import { gh, isGithubUrl, type RepoSummary } from "../github";
 import type { McpConnection } from "../mcp";
 import { classifyCommand, classifyHostCommand } from "./risk";
 import { callApi, readDocs, type ApiConnection } from "../api-connections";
+import { skillPath } from "./skills";
 
 export interface ToolOutput {
   content: string;
@@ -440,6 +441,44 @@ export function apiTools(userId: string, conns: ApiConnection[]): ToolSpec[] {
       run: async (i, ctx) => {
         const r = await callApi(userId, get(i.api), i, ctx.signal);
         return { content: `${r.summary}\n\n${clip(r.body, 40_000)}`, isError: !r.ok };
+      },
+    }),
+  ];
+}
+
+/** Skills baked into the studio image (/opt/skills): list them, then load one before doing that kind of work. */
+export function skillTools(project: ProjectContext): ToolSpec[] {
+  const { gateway, envId } = project;
+  return [
+    zodTool({
+      name: "use_skill",
+      description:
+        "Load a skill (a tested playbook with scripts) from this environment's /opt/skills. Without a name: the list of skills " +
+        "with what each is for. With a name: its SKILL.md, which you then follow. With file: another file of that skill, " +
+        "such as references/<topic>.md that SKILL.md points to. Load the matching skill before video, animation or marketing work.",
+      schema: z.object({
+        name: z.string().optional().describe("Skill name from the list, e.g. hyperframes, reanimate, reverse-engineer-marketing"),
+        file: z.string().optional().describe("A file inside the skill, relative to its folder, e.g. references/captions.md"),
+      }),
+      classify: () => ({ risk: "read" }),
+      run: async (i, ctx) => {
+        let path: string;
+        try {
+          path = skillPath(i.name, i.file);
+        } catch (e) {
+          return { content: (e as Error).message, isError: true };
+        }
+        let out = "";
+        let code: number | null = null;
+        for await (const f of gateway.exec(envId, { command: `cat '${path}'`, timeoutSec: 30 }, ctx.signal)) {
+          if (f.type === "stdout" || f.type === "stderr") out += f.data;
+          else if (f.type === "exit") code = f.code;
+          else if (f.type === "error") return { content: f.message, isError: true };
+        }
+        if (code !== 0)
+          return { content: i.name ? `No such skill file: ${path}. Call use_skill without a name for the list.` : "This environment has no skills (/opt/skills is missing).", isError: true };
+        const header = i.name ? `Skill ${i.name} (folder /opt/skills/${i.name}; its scripts run from there)\n\n` : "";
+        return { content: header + clip(out, 60_000) };
       },
     }),
   ];
