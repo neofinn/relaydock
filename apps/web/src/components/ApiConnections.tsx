@@ -53,11 +53,132 @@ interface Form {
 }
 const EMPTY: Form = { name: "", baseUrl: "", authType: "bearer", authName: "", authPrefix: "", key: "", description: "", docsUrl: "", docs: "" };
 
+interface Detected {
+  name: string;
+  baseUrl: string;
+  authType: Form["authType"];
+  authName: string | null;
+  authPrefix: string | null;
+  description: string;
+  docsUrl: string | null;
+  docsKind: "openapi" | "llms" | "page" | null;
+  endpoints: number;
+  modelProvider: { kind: "anthropic" | "openai_compatible"; baseUrl: string; models: string[] } | null;
+  keyCheck: { ok: boolean; status: number | null; request: string } | null;
+  notes: string[];
+}
+
+/** Paste a link (website, docs or API URL) and a key: RelayDock works out the rest and fills the form. */
+function Detect({ onDetected }: { onDetected: (d: Detected, key: string) => void }) {
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [found, setFound] = useState<Detected | null>(null);
+  const [model, setModel] = useState("");
+  const [provider, setProvider] = useState<string | null>(null);
+
+  async function detect(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setFound(null);
+    setProvider(null);
+    setBusy(true);
+    try {
+      const d = await api<Detected>("/api/apis/detect", { body: { url, key: key || undefined } });
+      setFound(d);
+      setModel(d.modelProvider?.models.find((m) => /claude-opus|gpt-5|claude-sonnet/.test(m)) ?? d.modelProvider?.models[0] ?? "");
+      onDetected(d, key);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addProvider() {
+    if (!found?.modelProvider) return;
+    setProvider("Adding…");
+    try {
+      const mp = found.modelProvider;
+      await api("/api/providers", {
+        body: {
+          kind: mp.kind,
+          label: found.name,
+          baseUrl: mp.baseUrl || undefined,
+          model,
+          apiKey: key || undefined,
+        },
+      });
+      setProvider(`Added ${found.name} as a model provider. Pick it in a chat.`);
+    } catch (e) {
+      setProvider((e as Error).message);
+    }
+  }
+
+  return (
+    <form onSubmit={detect} className="space-y-3 rounded-xl border border-sky-400/20 bg-sky-400/5 p-3">
+      <p className="text-sm font-medium">Smart detect</p>
+      <Field label="Link" hint="The API's website, docs page or base URL, e.g. https://dashboard.scalemax.pro/docs">
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" autoCapitalize="off" inputMode="url" />
+      </Field>
+      <Field label="API key (optional)" hint="Used once to check it works and to find how it's sent. Saved encrypted only when you save the API.">
+        <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
+      </Field>
+      <ErrorText>{err}</ErrorText>
+      <Button type="submit" variant="subtle" className="w-full" disabled={busy || (!url.trim() && !key.trim())}>
+        {busy ? "Looking at the API…" : "Detect"}
+      </Button>
+      {found && (
+        <div className="space-y-2 text-sm">
+          <p>
+            <b>{found.name}</b> · <span className="font-mono text-xs">{found.baseUrl}</span>
+            {found.keyCheck && <Badge tone={found.keyCheck.ok ? "green" : "red"}>{found.keyCheck.ok ? "key works" : `key: ${found.keyCheck.status ?? "no answer"}`}</Badge>}
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-white/60">{found.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          <p className="text-xs text-white/60">The form below is filled in. Check it and press Save API.</p>
+          {found.modelProvider && (
+            <div className="space-y-2 rounded-lg border border-white/10 p-2">
+              <p className="text-xs">
+                It is an AI model gateway ({found.modelProvider.kind === "anthropic" ? "Anthropic" : "OpenAI"}-compatible). Use it for chats too:
+              </p>
+              {found.modelProvider.models.length > 0 ? (
+                <select className={select} value={model} onChange={(e) => setModel(e.target.value)}>
+                  {found.modelProvider.models.map((m) => <option key={m}>{m}</option>)}
+                </select>
+              ) : (
+                <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model id" autoCapitalize="off" />
+              )}
+              <Button type="button" variant="subtle" className="w-full" disabled={!model || !key || provider === "Adding…"} onClick={addProvider}>
+                Also add as model provider
+              </Button>
+              {!key && <p className="text-xs text-white/50">Add your key above to use it as a model provider.</p>}
+              {provider && <p className="text-xs">{provider}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
 function AddApi({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState<Form>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
+  const fill = (d: Detected, key: string) =>
+    setF({
+      ...EMPTY,
+      name: d.name,
+      baseUrl: d.baseUrl,
+      authType: d.authType,
+      authName: d.authName ?? "",
+      authPrefix: d.authPrefix ?? "",
+      key,
+      description: d.description.slice(0, 500),
+      docsUrl: d.docsUrl ?? "",
+    });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -87,7 +208,8 @@ function AddApi({ onDone }: { onDone: () => void }) {
 
   return (
     <Card>
-      <form onSubmit={submit} className="space-y-3">
+      <Detect onDetected={fill} />
+      <form onSubmit={submit} className="mt-4 space-y-3">
         <Field label="Start from">
           <select className={select} defaultValue="Custom" onChange={(e) => set({ ...EMPTY, ...PRESETS[e.target.value] })}>
             {Object.keys(PRESETS).map((k) => <option key={k}>{k}</option>)}
