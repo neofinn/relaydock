@@ -36,16 +36,16 @@ function Login() {
       if (h) {
         setEmail(h.email);
         setPassword(h.password);
-        void signIn(m, h.email, h.password);
+        void signIn(m, h.email, h.password, !!s.inviteValid);
       }
     });
   }, [router, invite]);
 
-  async function signIn(m: "login" | "setup", email: string, password: string) {
+  async function signIn(m: "login" | "setup", email: string, password: string, withInvite = !!inviteValid) {
     setBusy(true);
     setErr(null);
     try {
-      await api(m === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password, ...(m === "setup" && inviteValid && invite ? { invite } : {}) } });
+      await api(m === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password, ...(m === "setup" && withInvite && invite ? { invite } : {}) } });
       router.replace("/");
     } catch (e) {
       setErr((e as Error).message);

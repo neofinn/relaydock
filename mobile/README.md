@@ -8,7 +8,9 @@ A native app (Capacitor 9) that opens on its own start screen:
   (`deploy/hostinger/bootstrap.sh`) to the VPS and runs it in a live terminal (xterm.js) where the user can also type commands,
   e.g. a sudo password. The installer keeps running if the connection drops (Try again follows it). When the site answers over
   HTTPS, the app opens it and the server's sign-in page creates the owner account.
-- **Sign in** opens a server that's already set up (the address is filled in with `RELAYDOCK_URL`) and signs in.
+- **Sign in** opens a server that's already set up and signs in. Every server has its own accounts, so the user enters their
+  server's address (or pastes an invite link, which creates their account there) with their email and password. Nothing is
+  filled in for a new install: the field only remembers this phone's last server, so nobody lands on someone else's server.
 
 After that the app opens the server directly, so new features show up without an app update. **Settings → Switch server**
 (and *Use a different server* on the sign-in page) goes back to the start screen. The VPS login is used only during setup and is
@@ -43,5 +45,5 @@ npm run ios:open               # opens Xcode: pick your team, then Run on your i
 ## Change the icon, name or server
 - Icon/splash: replace the files in `assets/`, then `npx capacitor-assets generate --android --ios`.
 - Name and app id: `capacitor.config.ts` (`RELAYDOCK_APP_ID`), then `npx cap sync`.
-- Server offered on Sign in: `RELAYDOCK_URL=https://… npm run sync`, or the *server_url* input of the workflow.
+- Where the iOS app's install command downloads the installer: `RELAYDOCK_URL=https://… npm run sync`, or the *server_url* input of the workflow.
 - Name on the start screen: `RELAYDOCK_APP_NAME`.

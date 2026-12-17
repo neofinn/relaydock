@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "Server offered on the app's Sign in screen"
+        description: "Server the iOS app's install command downloads the installer from"
         default: "https://mydev.kokalscm.tech"
       build_ios:
         description: "Also build the iOS app (postponed: off by default)"
