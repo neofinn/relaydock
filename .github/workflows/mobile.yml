@@ -5,6 +5,10 @@ on:
       server_url:
         description: "Server offered on the app's Sign in screen"
         default: "https://mydev.kokalscm.tech"
+      build_ios:
+        description: "Also build the iOS app (postponed: off by default)"
+        type: boolean
+        default: false
   pull_request:
     paths: ["mobile/**", "deploy/hostinger/bootstrap.sh", ".github/workflows/mobile.yml"]
   push:
@@ -52,7 +56,8 @@ jobs:
           if-no-files-found: error
 
   ios:
-    # macOS minutes cost more: build on manual runs and on changes to the app only.
+    # Postponed: only on a manual run with "Also build the iOS app" ticked.
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
     runs-on: macos-latest
     defaults: { run: { working-directory: mobile } }
     steps:

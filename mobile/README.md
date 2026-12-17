@@ -21,7 +21,7 @@ Setting up a server from the phone works in the Android app; the iOS app offers 
 ## Get the apps without a computer
 GitHub → Actions → **Phone apps** → *Run workflow* (you can type another server address). When it finishes, download:
 - `relaydock-android` → `app-debug.apk`. Open it on an Android phone to install (allow "install unknown apps" once).
-- `relaydock-ios-simulator` → proof that the iOS app compiles. Installing on an iPhone needs an Apple Developer account (below).
+- `relaydock-ios-simulator` (iOS is postponed: only when you tick *Also build the iOS app*) → proof that the iOS app compiles. Installing on an iPhone needs an Apple Developer account (below).
 
 ## Build locally
 Needs Node 24. Android also needs JDK 21 and the Android SDK; iOS needs a Mac with Xcode.
