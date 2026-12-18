@@ -4,6 +4,8 @@ import { use, useCallback, useEffect, useRef, useState, type FormEvent } from "r
 import type { ExecFrame } from "@relaydock/shared";
 import { api, postStream, timeAgo } from "@/lib/client/api";
 import { CommandLog } from "@/components/CommandLog";
+import { Artifact, ArtifactTile } from "@/components/Artifact";
+import Link from "next/link";
 import { Composer, startChat } from "@/components/Composer";
 import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/components/ui";
 
@@ -35,6 +37,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [chats, setChats] = useState<ChatRow[]>([]);
   const [showEnv, setShowEnv] = useState(false);
+  const [artifacts, setArtifacts] = useState<{ path: string; caption: string }[]>([]);
+  const [openArtifact, setOpenArtifact] = useState<{ path: string; caption: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -42,6 +46,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       setD(await api<ProjectData>(`/api/projects/${id}`));
       setRuns((await api<{ runs: Run[] }>(`/api/projects/${id}/runs`)).runs);
       setChats((await api<{ threads: ChatRow[] }>(`/api/threads?projectId=${id}`)).threads);
+      setArtifacts((await api<{ artifacts: { path: string; caption: string }[] }>(`/api/artifacts?projectId=${id}`)).artifacts);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -181,6 +186,30 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {artifacts.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between px-1 pt-2 pb-1">
+              <p className="text-[12px] font-medium tracking-wide text-zinc-500 uppercase">Artifacts</p>
+              {artifacts.length > 4 && <Link href={`/artifacts?project=${id}`} className="text-[13px] text-sky-400">See all {artifacts.length}</Link>}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {artifacts.slice(0, 4).map((a) => (
+                <ArtifactTile key={a.path} projectId={id} path={a.path} onOpen={() => setOpenArtifact(a)} />
+              ))}
+            </div>
+          </div>
+        )}
+        {openArtifact && (
+          <div className="fixed inset-0 z-50 flex flex-col bg-black/90 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] backdrop-blur" role="dialog" aria-modal="true">
+            <div className="px-3 py-2">
+              <button onClick={() => setOpenArtifact(null)} className="rounded-full bg-white/10 px-3 py-1.5 text-[13px] text-zinc-200">Close</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+              <Artifact projectId={id} path={openArtifact.path} caption={openArtifact.caption} />
+            </div>
           </div>
         )}
 

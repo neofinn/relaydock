@@ -87,6 +87,12 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             New chat
           </Link>
+          <Link href="/artifacts" className={item(path.startsWith("/artifacts"))}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M14 17.5h7M17.5 14v7" />
+            </svg>
+            Artifacts
+          </Link>
           {servers.map((g) => (
             <button key={g.id} onClick={() => void openTechnician(g.id)} disabled={!!opening} className={cx(item(false), "w-full text-left")}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

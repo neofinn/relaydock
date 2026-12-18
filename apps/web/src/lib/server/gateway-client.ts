@@ -48,6 +48,8 @@ export class GatewayClient {
     try {
       res = await fetch(url, {
         method,
+        // Never through Next's fetch cache: gateway answers are live, and file downloads can be large.
+        cache: "no-store",
         body: body || undefined,
         signal,
         headers: {
@@ -100,6 +102,16 @@ export class GatewayClient {
   }
   listFiles(id: string, path = ".", depth?: number) {
     return this.json<ListFilesResponse>("POST", `v1/environments/${id}/files/list`, { path, depth });
+  }
+
+  /** A workspace file's bytes (binary-safe). {@code end} is inclusive; the response carries x-file-size. */
+  rawFile(id: string, path: string, range?: { start: number; end?: number }, signal?: AbortSignal) {
+    const q = new URLSearchParams({ path });
+    if (range) {
+      q.set("start", String(range.start));
+      if (range.end !== undefined) q.set("end", String(range.end));
+    }
+    return this.request("GET", `v1/environments/${id}/files/raw?${q}`, undefined, signal);
   }
 
   async *exec(id: string, req: ExecRequest, signal?: AbortSignal) {

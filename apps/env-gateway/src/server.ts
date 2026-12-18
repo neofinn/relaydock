@@ -115,6 +115,27 @@ export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager
           await envs.destroy(id, url.searchParams.get("keepVolume") === "1");
           return json(res, 200, { ok: true });
         }
+      } else if (method === "GET" && action === "files/raw") {
+        // Binary file contents (artifacts: videos, images, pages). ?path=…&start=…&end=… (end inclusive).
+        const path = url.searchParams.get("path");
+        if (!path || path.length > 4096) throw new HttpError(400, "path is required");
+        const { size } = await envs.fileSize(id, path);
+        const num = (k: string) => {
+          const v = url.searchParams.get(k);
+          if (v === null || v === "") return null;
+          if (!/^\d{1,15}$/.test(v)) throw new HttpError(400, `Invalid ${k}`);
+          return Number(v);
+        };
+        const start = num("start") ?? 0;
+        const end = Math.min(num("end") ?? size - 1, size - 1);
+        if (size > 0 && (start >= size || end < start)) {
+          res.writeHead(416, { "content-type": "application/json", "x-file-size": String(size) });
+          return res.end(JSON.stringify({ error: "Range not satisfiable" }));
+        }
+        const length = size === 0 ? 0 : end - start + 1;
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(length), "x-file-size": String(size), "x-range-start": String(start) });
+        if (length > 0) await envs.streamFile(id, path, start, length, res, ac.signal);
+        return res.end();
       } else if (method === "POST") {
         switch (action) {
           case "start":
@@ -151,7 +172,7 @@ export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager
       const status = err instanceof HttpError ? err.status : 500;
       if (status >= 500) log.error(`[gateway] ${method} ${url.pathname}`, err);
       if (!res.headersSent) json(res, status, { error: err instanceof Error ? err.message : "Internal error" });
-      else res.end();
+      else res.destroy(); // mid-stream: cut the connection so the client sees a broken transfer, not a short file
     } finally {
       log.info?.(`[gateway] ${method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`);
     }

@@ -288,7 +288,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
             </p>
           )}
           {blocks.map((it) => {
-            if (it.kind === "tools") return <ToolGroup key={it.id} calls={it.calls} liveOutput={liveOutput} />;
+            if (it.kind === "tools") return <ToolGroup key={it.id} calls={it.calls} liveOutput={liveOutput} projectId={data?.project?.id} />;
             if (it.kind === "user")
               return (
                 <div key={it.id} className="flex justify-end">

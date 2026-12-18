@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import type { ToolCallView } from "@/lib/events";
+import { shownFile, type ToolCallView } from "@/lib/events";
+import { Artifact } from "./Artifact";
 import { ToolCard } from "./ToolCard";
 import { cx } from "./ui";
 
@@ -8,7 +9,7 @@ import { cx } from "./ui";
  * A run of tool calls folded into one quiet line ("7 steps"), like a chat app's activity summary.
  * Calls waiting for approval always show in full below it; the rest open on tap.
  */
-export function ToolGroup({ calls, liveOutput }: { calls: ToolCallView[]; liveOutput: Record<string, string> }) {
+export function ToolGroup({ calls, liveOutput, projectId }: { calls: ToolCallView[]; liveOutput: Record<string, string>; projectId?: string }) {
   const [open, setOpen] = useState(false);
   const pending = calls.filter((c) => c.status === "pending_approval");
   const rest = calls.filter((c) => c.status !== "pending_approval");
@@ -49,6 +50,11 @@ export function ToolGroup({ calls, liveOutput }: { calls: ToolCallView[]; liveOu
         </div>
       )}
       {pending.map((c) => <ToolCard key={c.id} call={c} liveOutput={liveOutput[c.id]} />)}
+      {projectId &&
+        rest.map((c) => {
+          const f = shownFile(c);
+          return f ? <Artifact key={`a-${c.id}`} projectId={projectId} path={f.path} caption={f.caption} /> : null;
+        })}
     </div>
   );
 }
