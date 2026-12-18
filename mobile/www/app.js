@@ -43,11 +43,12 @@
   }
 
   /** Opens the server's sign-in page, which finishes signing in (or creates the owner account) by itself. */
-  function openServer(server, auth) {
+  function openServer(server, auth, invite) {
     localStorage.setItem(KEY_SERVER, server);
     // The details go in the #fragment: it never leaves the phone except in the sign-in request itself.
     const frag = auth ? `#rd=${encodeURIComponent(JSON.stringify(auth))}` : "";
-    location.replace(`${server}/${auth ? "login" : ""}${frag}`);
+    const query = invite ? `?invite=${encodeURIComponent(invite)}` : "";
+    location.replace(`${server}/${auth ? "login" : ""}${query}${frag}`);
   }
 
   async function serverState(server) {
@@ -77,7 +78,8 @@
     $("#resume-url").textContent = saved.replace(/^https:\/\//, "");
     $("#resume-go").addEventListener("click", () => openServer(saved));
   }
-  $("#signin-form").server.value = saved || CONFIG.serverUrl || "";
+  // Only this phone's own last server: never a built-in one, so nobody lands on someone else's server by default.
+  $("#signin-form").server.value = saved || "";
   show("welcome");
 
   // ---------- Sign in ----------
@@ -89,9 +91,14 @@
     err.textContent = "";
     const server = normalizeServer(f.server.value);
     if (!server) {
-      err.textContent = "Enter the server's web address, like https://relay.example.com";
+      err.textContent = "Enter your server's address, like relay.example.com. It's the address you set up with Sign up, or the one in your invite link.";
       return;
     }
+    // An invite link (…/login?invite=…) creates the account on that server.
+    let invite = null;
+    try {
+      invite = new URL(/^https?:\/\//i.test(f.server.value.trim()) ? f.server.value.trim() : `https://${f.server.value.trim()}`).searchParams.get("invite");
+    } catch {}
     btn.disabled = true;
     try {
       let state = null;
@@ -101,7 +108,11 @@
         err.textContent = `Couldn't reach ${server}: ${x.message || x}`;
         return;
       }
-      openServer(server, { m: state && state.needsSetup ? "setup" : "login", e: f.email.value.trim(), p: f.password.value });
+      openServer(
+        server,
+        { m: (state && state.needsSetup) || invite ? "setup" : "login", e: f.email.value.trim(), p: f.password.value },
+        invite,
+      );
     } finally {
       btn.disabled = false;
     }
