@@ -54,7 +54,16 @@ export const TOOL_LABELS: Record<string, string> = {
   server_read_file: "Read server file",
   api_docs: "Read API docs",
   api_request: "API request",
+  show_file: "Show file",
 };
+
+/** The file a show_file call put in the chat (path in /workspace, and an optional caption). */
+export function shownFile(call: { name: string; input: unknown; status: string }): { path: string; caption: string } | null {
+  if (call.name !== "show_file" || call.status !== "succeeded") return null;
+  const i = (call.input ?? {}) as { path?: unknown; caption?: unknown };
+  if (typeof i.path !== "string" || !i.path) return null;
+  return { path: i.path, caption: typeof i.caption === "string" ? i.caption : "" };
+}
 
 export function toolTitle(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -76,6 +85,8 @@ export function toolTitle(name: string, input: unknown): string {
       return `${TOOL_LABELS[name]}: ${s("path")}`;
     case "list_files":
       return `List ${s("path") || "."}`;
+    case "show_file":
+      return `Show ${s("path")}`;
     case "use_skill":
       return s("name") ? `Skill: ${s("name")}${s("file") ? ` · ${s("file")}` : ""}` : "List skills";
     case "git_clone":

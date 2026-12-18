@@ -148,6 +148,9 @@ function systemPrompt(opts: {
         "So when the user asks for something, build it end to end: look around, make the changes, install what is needed, run/build/test until it works, then reply with a short summary of what changed and how to see it. Ask only when a requirement is genuinely unclear.",
       );
     lines.push(
+      "When you make something the user should see or keep (a rendered video, an image, audio, a web page, a PDF, a document, an APK), save it in /workspace (renders/ or artifacts/ is a good place) and call show_file for it: it plays or previews right in the chat and is kept in the project's Artifacts. Don't paste file contents or base64 instead.",
+    );
+    lines.push(
       "Skills (tested playbooks with scripts) are installed in /opt/skills: Word, PDF, PowerPoint and Excel files (docx, pdf, pptx, xlsx), frontend-design, webapp-testing (Playwright), mcp-builder, claude-api, web-artifacts-builder, algorithmic-art, canvas-design, theme-factory, slack-gif-creator, internal-comms and skill-creator. Skills the server technician added for every project are in /opt/server-skills. Before that kind of work, load the matching one with use_skill (no name lists them all) and follow it.",
     );
     if (opts.project.image?.includes("workspace-mobile"))

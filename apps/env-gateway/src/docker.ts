@@ -1,5 +1,5 @@
 import Docker from "dockerode";
-import { PassThrough, type Duplex } from "node:stream";
+import { PassThrough, type Duplex, type Writable } from "node:stream";
 import { posix } from "node:path";
 import {
   resolveWorkspacePath,
@@ -309,6 +309,52 @@ export class EnvironmentManager {
     const nl = r.stdout.indexOf("\n");
     const size = Number(r.stdout.slice(0, nl));
     return { path: abs, content: r.stdout.slice(nl + 1), truncated: size > maxBytes, size };
+  }
+
+  /** Size of a regular file in the workspace (404 for anything else). */
+  async fileSize(id: string, path: string): Promise<{ path: string; size: number }> {
+    const abs = wsPath(path);
+    const r = await this.run(id, ["sh", "-c", '[ -f "$1" ] && stat -L -c %s -- "$1"', "sh", abs], { timeoutSec: 30 });
+    const size = Number(r.stdout.trim());
+    if (r.code !== 0 || !Number.isFinite(size)) throw new HttpError(404, `No file at ${path}`);
+    return { path: abs, size };
+  }
+
+  /**
+   * Streams bytes [start, start+length) of a workspace file into {@code out} (binary-safe, for videos and other
+   * artifacts). Resolves when the bytes are written; stops when {@code signal} aborts.
+   */
+  async streamFile(id: string, path: string, start: number, length: number, out: Writable, signal?: AbortSignal): Promise<void> {
+    const container = await this.requireRunning(id);
+    const abs = wsPath(path);
+    // Paths and numbers are argv, never interpolated into the script.
+    const script = start > 0 ? 'tail -c +"$2" -- "$1" | head -c "$3"' : 'head -c "$3" -- "$1"';
+    const exec = await container.exec({
+      Cmd: ["timeout", "-s", "KILL", "3600", "sh", "-c", script, "sh", abs, String(start + 1), String(length)],
+      WorkingDir: WORKSPACE_ROOT,
+      AttachStdout: true,
+      AttachStderr: true,
+      Tty: false,
+      User: this.cfg.containerUser,
+    });
+    const stream = (await exec.start({ hijack: true, stdin: false })) as Duplex;
+    const stdout = new PassThrough();
+    stdout.pipe(out, { end: false });
+    this.docker.modem.demuxStream(stream, stdout, new PassThrough().resume());
+    const onAbort = () => stream.destroy();
+    signal?.addEventListener("abort", onAbort);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        stream.on("end", resolve);
+        stream.on("close", resolve);
+        stream.on("error", reject);
+      });
+      await new Promise<void>((r) => (stdout.writableLength ? stdout.once("drain", () => r()) : r()));
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      stdout.unpipe(out);
+      stream.destroy();
+    }
   }
 
   async writeFile(id: string, path: string, content: string, createDirs = true) {

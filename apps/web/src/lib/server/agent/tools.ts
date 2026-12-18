@@ -138,6 +138,22 @@ export function environmentTools(project: ProjectContext, githubToken: string | 
       },
     }),
     zodTool({
+      name: "show_file",
+      description:
+        "Show a file to the user in the chat: a rendered video, image, audio, web page (HTML), PDF or any file they should see or download. " +
+        "Videos, images and audio play inline; pages open in a preview. It also appears in the project's Artifacts. Call it whenever you " +
+        "produce something the user asked for (for example after rendering a video), once per file.",
+      schema: z.object({
+        path: z.string().min(1).describe("Path relative to /workspace, e.g. renders/intro.mp4 or site/index.html"),
+        caption: z.string().max(300).optional().describe("One short line about what it is"),
+      }),
+      classify: () => ({ risk: "read" }),
+      run: async (i) => {
+        const r = await gateway.readFile(envId, i.path, 1);
+        return { content: `Shown to the user in the chat and in Artifacts: ${r.path} (${r.size} bytes).` };
+      },
+    }),
+    zodTool({
       name: "write_file",
       description: "Create or overwrite a file in the project workspace with the full given content. Requires user approval.",
       schema: z.object({ path: z.string(), content: z.string().describe("Complete file contents") }),
