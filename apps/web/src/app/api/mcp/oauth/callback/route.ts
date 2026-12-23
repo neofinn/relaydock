@@ -7,7 +7,7 @@ import { finishOAuth } from "@/lib/server/mcp-oauth";
 /** The MCP server's sign-in page sends the user back here with ?code&state. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const back = (q: string) => NextResponse.redirect(new URL(`/settings?mcp=${encodeURIComponent(q)}#mcp`, env.appUrl));
+  const back = (q: string) => NextResponse.redirect(new URL(`/settings/connectors?mcp=${encodeURIComponent(q)}`, env.appUrl));
   // The signed-in RelayDock user must be the one who started the sign-in, so nobody can attach their account to yours.
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/login", env.appUrl));

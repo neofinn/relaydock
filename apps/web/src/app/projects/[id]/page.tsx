@@ -146,7 +146,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           </p>
           <Composer
             placeholder={`Ask or build something in ${project.name}`}
-            onSend={async (text, providerId) => router.push(`/chat/${await startChat(text, { providerConfigId: providerId, projectId: id })}`)}
+            projectId={id}
+            onSend={async (msg, providerId) => router.push(`/chat/${await startChat(msg, { providerConfigId: providerId, projectId: id })}`)}
             footer={
               <label className="mt-2 flex items-center gap-3 rounded-2xl px-2 py-2">
                 <span className="min-w-0 flex-1">

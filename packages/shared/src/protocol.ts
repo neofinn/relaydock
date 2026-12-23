@@ -68,6 +68,18 @@ export const WriteFileRequest = z.object({
   createDirs: z.boolean().optional(),
 });
 
+/**
+ * One chunk of a file uploaded into the workspace (a photo, video or zip attached in a project chat). Chunks come in
+ * order: offset 0 starts the file, any later offset must equal its current size.
+ */
+export const AppendFileRequest = z.object({
+  path: z.string().min(1).max(4096),
+  offset: z.number().int().min(0),
+  /** The chunk, base64 (at most 6 MB of data). */
+  data: z.string().max(8_400_000),
+});
+export type AppendFileRequest = z.infer<typeof AppendFileRequest>;
+
 export const ListFilesRequest = z.object({
   path: z.string().max(4096).default("."),
   depth: z.number().int().min(1).max(6).optional(),

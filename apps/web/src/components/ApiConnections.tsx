@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Input } from "@/components/ui";
+import { Dot, ItemRow, RowList, SectionHead, smallBtn } from "@/components/settings/Row";
 
 interface ApiConn {
   id: string;
@@ -69,17 +70,26 @@ interface Detected {
 }
 
 /** Paste a link (website, docs or API URL) and a key: RelayDock works out the rest and fills the form. */
-function Detect({ onDetected }: { onDetected: (d: Detected, key: string) => void }) {
-  const [url, setUrl] = useState("");
-  const [key, setKey] = useState("");
+function Detect({ onDetected, initial }: { onDetected: (d: Detected, key: string) => void; initial?: { url?: string; key?: string } }) {
+  const [url, setUrl] = useState(initial?.url ?? "");
+  const [key, setKey] = useState(initial?.key ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [found, setFound] = useState<Detected | null>(null);
   const [model, setModel] = useState("");
   const [provider, setProvider] = useState<string | null>(null);
 
-  async function detect(e: FormEvent) {
-    e.preventDefault();
+  // Opened from a chat with a link and a key already found: look at the API straight away.
+  const auto = useRef(!!(initial?.url || initial?.key));
+  useEffect(() => {
+    if (!auto.current) return;
+    auto.current = false;
+    void detect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function detect(e?: FormEvent) {
+    e?.preventDefault();
     setErr(null);
     setFound(null);
     setProvider(null);
@@ -162,7 +172,7 @@ function Detect({ onDetected }: { onDetected: (d: Detected, key: string) => void
   );
 }
 
-function AddApi({ onDone }: { onDone: () => void }) {
+export function AddApi({ onDone, initial }: { onDone: () => void; initial?: { url?: string; key?: string } }) {
   const [f, setF] = useState<Form>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -208,7 +218,7 @@ function AddApi({ onDone }: { onDone: () => void }) {
 
   return (
     <Card>
-      <Detect onDetected={fill} />
+      <Detect onDetected={fill} initial={initial} />
       <form onSubmit={submit} className="mt-4 space-y-3">
         <Field label="Start from">
           <select className={select} defaultValue="Custom" onChange={(e) => set({ ...EMPTY, ...PRESETS[e.target.value] })}>
@@ -284,42 +294,43 @@ export function ApiConnections() {
 
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-zinc-500">APIs</h2>
-        <Button variant="ghost" className="min-h-8 px-2 text-[14px]" onClick={() => setAdding(!adding)}>{adding ? "Cancel" : "Add"}</Button>
-      </div>
+      <SectionHead title="APIs" action={<Button variant="ghost" className="min-h-8 px-2 text-[14px]" onClick={() => setAdding(!adding)}>{adding ? "Cancel" : "Add"}</Button>} />
       <ErrorText>{err}</ErrorText>
       {adding && <AddApi onDone={() => { setAdding(false); void load(); }} />}
-      {apis.map((a) => (
-        <Card key={a.id} className="space-y-2">
-          <div className="flex items-center gap-2">
-            <p className="flex-1 font-medium">{a.name}</p>
-            <Badge tone={a.enabled ? "green" : "zinc"}>{a.enabled ? "on" : "off"}</Badge>
-          </div>
-          <p className="break-all text-[13px] text-zinc-400">
-            {a.baseUrl} · key {a.authType === "none" ? "none" : (a.keyHint ?? "not set")} · docs {a.docsChars ? `${Math.round(a.docsChars / 1000)}k chars` : "none"}
-          </p>
-          {a.description && <p className="text-[13px] text-zinc-400">{a.description}</p>}
-          <label className="flex items-center gap-2 text-[13px] text-zinc-300">
-            <input type="checkbox" checked={a.autoApproveReads} onChange={act(a.id, () => api(`/api/apis/${a.id}`, { method: "PATCH", body: { autoApproveReads: !a.autoApproveReads } }))} />
-            Run GET requests without asking
-          </label>
-          {msg[a.id] && <p className="whitespace-pre-wrap break-all text-[12px] text-zinc-400">{msg[a.id]}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="subtle" className="min-h-9 text-[13px]" onClick={act(a.id, () => api(`/api/apis/${a.id}/test`, { body: {} }), (r) => {
-              const t = r as { ok: boolean; status?: number; error?: string };
-              return t.error ? `✗ ${t.error}` : `${t.ok ? "✓" : "•"} GET ${a.baseUrl} → ${t.status}`;
-            })}>Test</Button>
-            {a.docsUrl && (
-              <Button variant="subtle" className="min-h-9 text-[13px]" onClick={act(a.id, () => api(`/api/apis/${a.id}/docs`, { body: {} }), (r) => `Docs refreshed · ${Math.round((r as { docsChars: number }).docsChars / 1000)}k chars`)}>Refresh docs</Button>
-            )}
-            <Button variant="subtle" className="min-h-9 text-[13px]" onClick={act(a.id, () => api(`/api/apis/${a.id}`, { method: "PATCH", body: { enabled: !a.enabled } }))}>{a.enabled ? "Disable" : "Enable"}</Button>
-            <Button variant="subtle" className="min-h-9 text-[13px] text-red-300" onClick={act(a.id, () => api(`/api/apis/${a.id}`, { method: "DELETE" }))}>Remove</Button>
-          </div>
-        </Card>
-      ))}
+      {apis.length > 0 && (
+        <RowList>
+          {apis.map((a) => (
+            <ItemRow
+              key={a.id}
+              title={a.name}
+              detail={a.description || a.baseUrl.replace(/^https?:\/\//, "")}
+              badges={<Dot on={a.enabled} title={a.enabled ? "on" : "off"} />}
+            >
+              <p className="break-all text-[12px] text-zinc-500">
+                {a.baseUrl} · key {a.authType === "none" ? "none" : (a.keyHint ?? "not set")} · docs {a.docsChars ? `${Math.round(a.docsChars / 1000)}k chars` : "none"}
+              </p>
+              <label className="flex items-center gap-2 text-[13px] text-zinc-300">
+                <input type="checkbox" checked={a.autoApproveReads} onChange={act(a.id, () => api(`/api/apis/${a.id}`, { method: "PATCH", body: { autoApproveReads: !a.autoApproveReads } }))} />
+                Run GET requests without asking
+              </label>
+              {msg[a.id] && <p className="whitespace-pre-wrap break-all text-[12px] text-zinc-400">{msg[a.id]}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="subtle" className={smallBtn} onClick={act(a.id, () => api(`/api/apis/${a.id}/test`, { body: {} }), (r) => {
+                  const t = r as { ok: boolean; status?: number; error?: string };
+                  return t.error ? `✗ ${t.error}` : `${t.ok ? "✓" : "•"} GET ${a.baseUrl} → ${t.status}`;
+                })}>Test</Button>
+                {a.docsUrl && (
+                  <Button variant="subtle" className={smallBtn} onClick={act(a.id, () => api(`/api/apis/${a.id}/docs`, { body: {} }), (r) => `Docs refreshed · ${Math.round((r as { docsChars: number }).docsChars / 1000)}k chars`)}>Refresh docs</Button>
+                )}
+                <Button variant="subtle" className={smallBtn} onClick={act(a.id, () => api(`/api/apis/${a.id}`, { method: "PATCH", body: { enabled: !a.enabled } }))}>{a.enabled ? "Turn off" : "Turn on"}</Button>
+                <Button variant="subtle" className={`${smallBtn} text-red-300`} onClick={act(a.id, () => api(`/api/apis/${a.id}`, { method: "DELETE" }))}>Remove</Button>
+              </div>
+            </ItemRow>
+          ))}
+        </RowList>
+      )}
       {!apis.length && !adding && (
-        <p className="px-1 text-[13px] text-zinc-500">Connect any HTTP API (your hosting provider, Scalemax, an in-house API…) with its key and docs. The assistant and the technician read the docs and call it for you.</p>
+        <p className="px-1 text-[13px] text-zinc-500">Connect any HTTP API (your hosting provider, Scalemax, an in-house API…) with its key and docs. The assistant and the technician read the docs and call it for you. Tip: paste an API link and its key in a chat and it offers to set it up.</p>
       )}
     </section>
   );

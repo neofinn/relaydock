@@ -8,6 +8,7 @@ import {
   HostExecRequest,
   HostUploadRequest,
   ListFilesRequest,
+  AppendFileRequest,
   ReadFileRequest,
   WriteFileRequest,
   type ExecFrame,
@@ -156,6 +157,10 @@ export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager
           case "files/write": {
             const r = parse(WriteFileRequest, body);
             return json(res, 200, await envs.writeFile(id, r.path, r.content, r.createDirs ?? true));
+          }
+          case "files/append": {
+            const r = parse(AppendFileRequest, body);
+            return json(res, 200, await envs.appendFile(id, r.path, r.offset, r.data));
           }
           case "files/list": {
             const r = parse(ListFilesRequest, body);

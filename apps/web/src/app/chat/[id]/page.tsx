@@ -7,10 +7,7 @@ import { Markdown } from "@/components/Markdown";
 import { ToolGroup } from "@/components/ToolGroup";
 import { Badge, ErrorText, Header, cx } from "@/components/ui";
 import { NewChatButton } from "@/components/Drawer";
-import { formatBytes, uploadToServer } from "@/lib/client/upload";
-
-/** A file attached in the technician chat: uploading to the server, then its path there. */
-interface Attachment { key: string; name: string; type: string; size: number; sent: number; path?: string; error?: string }
+import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "@/components/Attach";
 
 interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
@@ -87,9 +84,9 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   const [notices, setNotices] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const uploads = useRef(Promise.resolve());
+  const attach = useAttachments({ projectId: data?.project?.id, gatewayId: data?.gatewayId });
+  const secrets = useSecretsIn(input);
+  const [keepSecrets, setKeepSecrets] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
 
@@ -190,45 +187,28 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
 
   const pendingCount = items.filter((i) => i.kind === "tool" && i.call.status === "pending_approval").length;
 
-  /** Upload the chosen files to the server one after another (the technician chat only). */
-  function attach(files: FileList | null) {
-    const gatewayId = data?.gatewayId;
-    if (!files?.length || !gatewayId) return;
-    for (const file of Array.from(files)) {
-      const key = crypto.randomUUID();
-      const update = (patch: Partial<Attachment>) => setAttachments((list) => list.map((a) => (a.key === key ? { ...a, ...patch } : a)));
-      setAttachments((list) => [...list, { key, name: file.name, type: file.type, size: file.size, sent: 0 }]);
-      uploads.current = uploads.current.then(() =>
-        uploadToServer(gatewayId, file, (sent) => update({ sent }))
-          .then((r) => update({ path: r.path, sent: file.size }))
-          .catch((e: Error) => update({ error: e.message })),
-      );
-    }
-  }
-
-  const uploading = attachments.some((a) => !a.path && !a.error);
-  const ready = attachments.filter((a) => a.path);
-
   async function send(e?: FormEvent) {
     e?.preventDefault();
-    let text = input.trim();
-    if ((!text && !ready.length) || uploading) return;
-    if (ready.length)
-      text = `${text || "Please look at the attached files."}\n\nAttached (uploaded to the server):\n${ready
-        .map((a) => `- ${a.path} (${a.type || "file"}, ${formatBytes(a.size)})`)
-        .join("\n")}`;
-    await sendText(text, true);
+    if (attach.busy || sending) return;
+    const { text, images } = attach.build(input.trim());
+    if (!text && !images.length) return;
+    await sendText(text, { images, fromInput: true });
   }
 
-  async function sendText(text: string, fromInput = false) {
-    if (!text || sending) return;
+  async function sendText(text: string, opts: { images?: Array<{ mediaType: string; data: string }>; fromInput?: boolean } = {}) {
+    if ((!text && !opts.images?.length) || sending) return;
     setSending(true);
     setNotices([]);
     try {
-      await api(`/api/threads/${id}/messages`, { body: { text } });
-      if (fromInput) {
+      const r = await api<{ secretsSaved?: Array<{ name: string }> }>(`/api/threads/${id}/messages`, {
+        body: { text, images: opts.images?.length ? opts.images : undefined, keepSecrets: opts.fromInput && keepSecrets ? true : undefined },
+      });
+      if (r.secretsSaved?.length)
+        setNotices([`🔒 Saved privately as ${r.secretsSaved.map((x) => `$${x.name}`).join(", ")} (Settings → Keys & secrets). The AI only sees the name.`]);
+      if (opts.fromInput) {
         setInput("");
-        setAttachments([]);
+        attach.clear();
+        setKeepSecrets(false);
       }
       setStatus("running");
     } catch (e) {
@@ -283,16 +263,47 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
               {data?.project
                 ? `Ask anything about ${data.project.name}.`
                 : data?.gatewayId
-                  ? "Ask the technician to check or fix the server, or send it a repo link or a video (📎) with skills to install for every project."
+                  ? "Ask the technician to check or fix the server, or send it a repo link or a video (+) with skills to install for every project."
                   : "Ask anything."}
             </p>
           )}
           {blocks.map((it) => {
-            if (it.kind === "tools") return <ToolGroup key={it.id} calls={it.calls} liveOutput={liveOutput} projectId={data?.project?.id} />;
+            if (it.kind === "tools")
+              return (
+                <ToolGroup
+                  key={it.id}
+                  calls={it.calls}
+                  liveOutput={liveOutput}
+                  projectId={data?.project?.id}
+                  onSecretSaved={(name) => void sendText(`I saved $${name}. Go ahead.`)}
+                />
+              );
             if (it.kind === "user")
               return (
-                <div key={it.id} className="flex justify-end">
-                  <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-sky-600 px-3.5 py-2 text-[15px]">{it.text}</div>
+                <div key={it.id} className="flex flex-col items-end gap-1">
+                  {it.images && it.images.length > 0 && (
+                    <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
+                      {it.images.map((src, i) => (
+                        <a key={i} href={src} target="_blank" rel="noreferrer">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={src} alt="Attached photo" className="max-h-48 max-w-[60vw] rounded-2xl object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {(() => {
+                    // The note for the AI about keys saved from this message shows as a small lock line instead.
+                    const m = /\n*\(Saved privately as secrets? ([^:]+): available as environment variables[^)]*\)$/.exec(it.text);
+                    const text = m ? it.text.slice(0, m.index) : it.text;
+                    return (
+                      <>
+                        {text && text !== "(see the attached image)" && (
+                          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-sky-600 px-3.5 py-2 text-[15px]">{text}</div>
+                        )}
+                        {m && <p className="text-[11px] text-zinc-500">🔒 Saved privately: {m[1]}</p>}
+                      </>
+                    );
+                  })()}
                 </div>
               );
             if (it.kind === "assistant")
@@ -346,47 +357,21 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
             <Badge tone="amber">{pendingCount} action{pendingCount > 1 ? "s" : ""} waiting for approval</Badge>
           </div>
         )}
-        {attachments.length > 0 && (
-          <div className="mx-auto mb-2 flex max-w-2xl flex-wrap gap-1.5">
-            {attachments.map((a) => (
-              <span key={a.key} className={cx("flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[12px]", a.error ? "bg-red-500/15 text-red-300" : "bg-white/10 text-zinc-300")}>
-                <span className="max-w-44 truncate">{a.name}</span>
-                <span className="shrink-0 text-zinc-500">
-                  {a.error ? "failed" : a.path ? formatBytes(a.size) : `${a.size ? Math.floor((a.sent / a.size) * 100) : 0}%`}
-                </span>
-                {(a.path || a.error) && (
-                  <button type="button" onClick={() => setAttachments((l) => l.filter((x) => x.key !== a.key))} aria-label={`Remove ${a.name}`} className="-mr-1 px-1 text-zinc-400">×</button>
-                )}
-              </span>
-            ))}
-            {attachments.find((a) => a.error) && <p className="w-full text-[12px] text-red-300">{attachments.find((a) => a.error)?.error}</p>}
-          </div>
-        )}
+        <div className="mx-auto max-w-2xl">
+          <AttachmentChips items={attach.items} onRemove={attach.remove} />
+          <SecretBanner
+            text={input}
+            found={secrets}
+            keep={keepSecrets}
+            onKeep={setKeepSecrets}
+            onConnected={(key) => setInput((t) => t.split(key).join("").trim())}
+          />
+        </div>
         <div className="mx-auto flex max-w-2xl items-end gap-2">
-          {data?.gatewayId && (
-            <>
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-300"
-                aria-label="Attach files (videos, zipped repos...)"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9" />
-                </svg>
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  attach(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </>
-          )}
+          <PlusMenu
+            onFiles={attach.add}
+            filesHint={data?.project ? "Into the project's workspace" : data?.gatewayId ? "Uploaded to the server" : "Text files; others need a project"}
+          />
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -397,6 +382,14 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
               }
             }}
             rows={1}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length) {
+                e.preventDefault();
+                attach.add(files);
+              }
+            }}
+            aria-label="Message"
             placeholder={pendingCount ? "Reply instead (denies pending actions)…" : data?.gatewayId ? "Message, a repo link, or attach a video" : "Message"}
             className="max-h-40 min-h-11 flex-1 resize-none rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-[16px] leading-snug placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
             style={{ fieldSizing: "content" } as React.CSSProperties}
@@ -408,8 +401,8 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           ) : (
             <button
               type="submit"
-              disabled={(!input.trim() && !ready.length) || sending || uploading}
-              className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", (input.trim() || ready.length) && !uploading ? "bg-sky-500" : "bg-white/10")}
+              disabled={(!input.trim() && !attach.ready.length) || sending || attach.busy}
+              className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", (input.trim() || attach.ready.length) && !attach.busy ? "bg-sky-500" : "bg-white/10")}
               aria-label="Send"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 19V5M5 12l7-7 7 7" /></svg>

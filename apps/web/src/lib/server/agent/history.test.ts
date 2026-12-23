@@ -125,3 +125,21 @@ describe("displayMessage", () => {
     expect(displayMessage(openaiChat[1])).toMatchObject({ text: "", toolUseIds: ["functions.read_file:0"] });
   });
 });
+
+describe("attached photos", () => {
+  const photo = { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } }, { type: "text", text: "What is this?" }] };
+
+  it("pass through unchanged for Anthropic models", () => {
+    expect(historyFor([photo], "anthropic")).toEqual([photo]);
+  });
+
+  it("become image_url parts for OpenAI-compatible models", () => {
+    expect(historyFor([photo], "openai_compatible")).toEqual([
+      { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJD" } }, { type: "text", text: "What is this?" }] },
+    ]);
+  });
+
+  it("show in the chat as data URLs", () => {
+    expect(displayMessage(photo)).toMatchObject({ role: "user", text: "What is this?", images: ["data:image/jpeg;base64,QUJD"] });
+  });
+});

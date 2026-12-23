@@ -9,6 +9,7 @@ import type { McpConnection } from "../mcp";
 import { classifyCommand, classifyHostCommand } from "./risk";
 import { callApi, readDocs, type ApiConnection } from "../api-connections";
 import { skillCommand } from "./skills";
+import { scrub } from "../user-secrets";
 
 export interface ToolOutput {
   content: string;
@@ -80,6 +81,7 @@ async function streamCommand(
   ctx: ToolContext,
   label: string,
   frames: AsyncIterable<import("@relaydock/shared").ExecFrame>,
+  secrets: Record<string, string> = {},
 ): Promise<ToolOutput> {
   const [run] = await db
     .insert(schema.commandRuns)
@@ -92,8 +94,10 @@ async function streamCommand(
   try {
     for await (const f of frames) {
       if (f.type === "stdout" || f.type === "stderr") {
-        output += f.data;
-        ctx.emit({ type: "command_output", toolCallId: ctx.toolCallId, stream: f.type, data: f.data });
+        // A key the user saved never shows in the output, the log or what the model reads.
+        const data = scrub(f.data, secrets);
+        output += data;
+        ctx.emit({ type: "command_output", toolCallId: ctx.toolCallId, stream: f.type, data });
       } else if (f.type === "exit") {
         exitCode = f.code;
         timedOut = f.timedOut;
@@ -110,7 +114,7 @@ async function streamCommand(
   return { content: `[${status}]\n${clip(output)}`, isError: !!error || timedOut || exitCode !== 0 };
 }
 
-export function environmentTools(project: ProjectContext, githubToken: string | null): ToolSpec[] {
+export function environmentTools(project: ProjectContext, githubToken: string | null, secrets: Record<string, string> = {}): ToolSpec[] {
   const { gateway, envId } = project;
   const tools: ToolSpec[] = [
     zodTool({
@@ -181,7 +185,7 @@ export function environmentTools(project: ProjectContext, githubToken: string | 
     zodTool({
       name: "run_command",
       description:
-        "Run a shell command (sh -c) in the project's isolated Docker environment, working directory /workspace. Read-only commands run immediately; anything else waits for the user's approval. Output is streamed to the user's command log.",
+        "Run a shell command (sh -c) in the project's isolated Docker environment, working directory /workspace. Read-only commands run immediately; anything else waits for the user's approval. Output is streamed to the user's command log. The user's saved secrets are set as environment variables ($NAME): use them by name and never print them.",
       schema: z.object({
         command: z.string().min(1),
         cwd: z.string().optional().describe("Working directory relative to /workspace"),
@@ -189,7 +193,13 @@ export function environmentTools(project: ProjectContext, githubToken: string | 
       }),
       classify: (i) => classifyCommand(i.command),
       run: (i, ctx) =>
-        streamCommand(project, ctx, i.command, gateway.exec(envId, { command: i.command, cwd: i.cwd, timeoutSec: i.timeout_sec }, ctx.signal)),
+        streamCommand(
+          project,
+          ctx,
+          i.command,
+          gateway.exec(envId, { command: i.command, cwd: i.cwd, timeoutSec: i.timeout_sec, env: secrets }, ctx.signal),
+          secrets,
+        ),
     }),
     zodTool({
       name: "git_clone",
@@ -504,6 +514,34 @@ export function skillTools(project: ProjectContext): ToolSpec[] {
         const folder = out.slice("folder: ".length, nl);
         return { content: `Skill ${i.name} (folder ${folder}; its scripts run from there)\n\n${clip(out.slice(nl + 1), 60_000)}` };
       },
+    }),
+  ];
+}
+
+/**
+ * Ask the user for a key, token or password through a secure form in the chat (never in a message). The value is saved
+ * encrypted under the name; project commands get it as an environment variable. The model never sees it.
+ */
+export function secretTools(saved: string[]): ToolSpec[] {
+  return [
+    zodTool({
+      name: "request_secret",
+      description:
+        "Ask the user for an API key, token or password the task needs. A secure form appears in the chat; the value is saved " +
+        "encrypted as an environment variable with this name and you never see it. Use this instead of asking the user to paste a key in a message. " +
+        "After calling it, stop and wait: the user tells you when it is saved. " +
+        (saved.length ? `Already saved: ${saved.map((n) => `$${n}`).join(", ")}.` : "No secrets are saved yet."),
+      schema: z.object({
+        name: z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).describe("Environment-variable name, e.g. STRIPE_SECRET_KEY"),
+        reason: z.string().min(1).max(300).describe("One sentence: what it unlocks, e.g. 'to create the Stripe products you asked for'"),
+        where: z.string().max(200).optional().describe("Where the user gets it, e.g. 'Stripe dashboard → Developers → API keys'"),
+      }),
+      classify: () => ({ risk: "read" }),
+      run: async (i) => ({
+        content: saved.includes(i.name)
+          ? `$${i.name} is already saved (the form lets the user replace it). Ask them to tell you when they're done, then use $${i.name} in run_command.`
+          : `A secure form for $${i.name} is now showing in the chat. Stop here and wait for the user to say it's saved; then use $${i.name} in run_command.`,
+      }),
     }),
   ];
 }

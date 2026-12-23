@@ -48,6 +48,8 @@ export interface DisplayParts {
   text: string;
   thinking: string;
   toolUseIds: string[];
+  /** Photos the user attached, as data: URLs. */
+  images?: string[];
 }
 
 export interface ProviderSettings {
