@@ -64,7 +64,7 @@ export default function Projects() {
         <Card className="m-3">
           {gateways.length === 0 ? (
             <p className="text-[14px] text-zinc-400">
-              Connect your VPS Environment Gateway first in <Link href="/settings" className="text-sky-400">Settings</Link>.
+              Connect your VPS Environment Gateway first in <Link href="/settings/servers" className="text-sky-400">Settings</Link>.
             </p>
           ) : (
             <form onSubmit={create} className="space-y-3">

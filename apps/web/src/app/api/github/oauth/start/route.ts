@@ -7,7 +7,7 @@ import { env } from "@/lib/server/env";
 export async function GET() {
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/login", env.appUrl));
-  if (!env.githubClientId) return NextResponse.redirect(new URL("/settings?github=not_configured", env.appUrl));
+  if (!env.githubClientId) return NextResponse.redirect(new URL("/settings/github?github=not_configured", env.appUrl));
   const state = randomBytes(24).toString("base64url");
   (await cookies()).set("rd_gh_state", state, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/", maxAge: 600 });
   const url = new URL("https://github.com/login/oauth/authorize");

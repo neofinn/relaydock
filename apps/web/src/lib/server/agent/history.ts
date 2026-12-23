@@ -97,8 +97,20 @@ function anthropicToOpenai(m: Native): Native[] {
       return { role: "tool", tool_call_id: String(b.tool_use_id), content: b.is_error ? `ERROR: ${content}` : content };
     });
   const text = textOf(blocks);
-  if (text || !out.length) out.push({ role: "user", content: text || "(empty message)" });
+  const images = imagesOf(blocks);
+  if (images.length)
+    out.push({ role: "user", content: [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: text || "(see the image)" }] });
+  else if (text || !out.length) out.push({ role: "user", content: text || "(empty message)" });
   return out;
+}
+
+/** Image blocks of an Anthropic message as data: URLs. */
+function imagesOf(blocks: Block[]): string[] {
+  return blocks
+    .filter((b) => b.type === "image")
+    .map((b) => b.source as { type?: string; media_type?: string; data?: string } | undefined)
+    .filter((s) => s?.type === "base64" && s.data)
+    .map((s) => `data:${s!.media_type};base64,${s!.data}`);
 }
 
 /** Tool ids in an Anthropic message made valid for Anthropic (unchanged, same object, when they already are). */
@@ -164,6 +176,7 @@ export function displayMessage(m: unknown): DisplayParts {
   return {
     role: isToolResult ? "tool" : (n.role as "user" | "assistant"),
     text: textOf(blocks).replace(/^\(thinking only\)$/, ""),
+    images: n.role === "user" ? imagesOf(blocks) : [],
     thinking: [extra, ...thinking].filter(Boolean).join("\n\n"),
     toolUseIds: blocks.filter((b) => b.type === "tool_use").map((b) => b.id as string),
   };

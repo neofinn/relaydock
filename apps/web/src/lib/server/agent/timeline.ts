@@ -51,7 +51,7 @@ export async function buildTimeline(threadId: string): Promise<TimelineItem[]> {
     const d = displayMessage(m.native);
     if (d.role === "tool") continue;
     if (d.role === "user") {
-      if (d.text) items.push({ kind: "user", id: m.id, text: d.text });
+      if (d.text || d.images?.length) items.push({ kind: "user", id: m.id, text: d.text, ...(d.images?.length ? { images: d.images } : {}) });
       continue;
     }
     if (d.text || d.thinking) items.push({ kind: "assistant", id: m.id, text: d.text, thinking: d.thinking });

@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   const jar = await cookies();
   const expected = jar.get("rd_gh_state")?.value;
   jar.delete("rd_gh_state");
-  const back = (q: string) => NextResponse.redirect(new URL(`/settings?github=${q}`, env.appUrl));
+  const back = (q: string) => NextResponse.redirect(new URL(`/settings/github?github=${q}`, env.appUrl));
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/login", env.appUrl));
   const code = url.searchParams.get("code");

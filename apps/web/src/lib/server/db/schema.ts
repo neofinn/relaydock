@@ -168,6 +168,28 @@ export const apiConnections = pgTable("api_connections", {
   createdAt: createdAt(),
 });
 
+/**
+ * Named secrets the user saves (keys and passwords pasted in a chat, or entered in a secure form the assistant asks
+ * for). Project commands get them as environment variables; the model only ever sees the names.
+ */
+export const userSecrets = pgTable(
+  "user_secrets",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Environment-variable name, e.g. GITHUB_TOKEN. */
+    name: text("name").notNull(),
+    note: text("note").notNull().default(""),
+    secretId: uuid("secret_id")
+      .notNull()
+      .references(() => secrets.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("user_secrets_name_idx").on(t.userId, t.name)],
+);
+
 export const projects = pgTable(
   "projects",
   {

@@ -22,7 +22,7 @@ export interface ToolCallView {
 }
 
 export type TimelineItem =
-  | { kind: "user"; id: string; text: string }
+  | { kind: "user"; id: string; text: string; images?: string[] }
   | { kind: "assistant"; id: string; text: string; thinking: string }
   | { kind: "tool"; id: string; call: ToolCallView }
   | { kind: "notice"; id: string; text: string };
@@ -55,7 +55,16 @@ export const TOOL_LABELS: Record<string, string> = {
   api_docs: "Read API docs",
   api_request: "API request",
   show_file: "Show file",
+  request_secret: "Ask for a key",
 };
+
+/** The key a request_secret call asked the user for (a secure form shows in the chat). */
+export function requestedSecret(call: { name: string; input: unknown; status: string }): { name: string; reason: string; where: string } | null {
+  if (call.name !== "request_secret" || call.status !== "succeeded") return null;
+  const i = (call.input ?? {}) as { name?: unknown; reason?: unknown; where?: unknown };
+  if (typeof i.name !== "string" || !i.name) return null;
+  return { name: i.name, reason: typeof i.reason === "string" ? i.reason : "", where: typeof i.where === "string" ? i.where : "" };
+}
 
 /** The file a show_file call put in the chat (path in /workspace, and an optional caption). */
 export function shownFile(call: { name: string; input: unknown; status: string }): { path: string; caption: string } | null {
@@ -87,6 +96,8 @@ export function toolTitle(name: string, input: unknown): string {
       return `List ${s("path") || "."}`;
     case "show_file":
       return `Show ${s("path")}`;
+    case "request_secret":
+      return `Ask for $${s("name")}`;
     case "use_skill":
       return s("name") ? `Skill: ${s("name")}${s("file") ? ` · ${s("file")}` : ""}` : "List skills";
     case "git_clone":

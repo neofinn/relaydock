@@ -24,8 +24,16 @@ function base64(blob: Blob): Promise<string> {
  * Send a file to the server for the technician, in order, a chunk at a time (so a large video works on a phone).
  * A chunk that fails on the network is sent again, up to three times. Returns where it landed on the server.
  */
-export async function uploadToServer(gatewayId: string, file: File, onProgress: (sent: number) => void, signal?: AbortSignal) {
-  const uploadId = crypto.randomUUID();
+export function uploadToServer(gatewayId: string, file: File, onProgress: (sent: number) => void, signal?: AbortSignal) {
+  return uploadChunks("/api/technician/upload", { gatewayId, uploadId: crypto.randomUUID() }, file, onProgress, signal);
+}
+
+/** Send a file into a project's workspace (/workspace/uploads/<name>), the same way. */
+export function uploadToProject(projectId: string, file: File, onProgress: (sent: number) => void, signal?: AbortSignal) {
+  return uploadChunks(`/api/projects/${projectId}/files/upload`, {}, file, onProgress, signal);
+}
+
+async function uploadChunks(endpoint: string, extra: Record<string, string>, file: File, onProgress: (sent: number) => void, signal?: AbortSignal) {
   const name = safeFileName(file.name);
   let result = { path: "", size: 0 };
   for (let offset = 0; offset < file.size || offset === 0; offset += CHUNK) {
@@ -33,7 +41,7 @@ export async function uploadToServer(gatewayId: string, file: File, onProgress: 
     for (let attempt = 1; ; attempt++) {
       signal?.throwIfAborted();
       try {
-        result = await api<{ path: string; size: number }>("/api/technician/upload", { body: { gatewayId, uploadId, name, offset, data }, signal });
+        result = await api<{ path: string; size: number }>(endpoint, { body: { ...extra, name, offset, data }, signal });
         break;
       } catch (e) {
         const status = e instanceof ClientApiError ? e.status : 0;

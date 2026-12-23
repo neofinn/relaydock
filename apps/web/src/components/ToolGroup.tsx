@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { shownFile, type ToolCallView } from "@/lib/events";
+import { requestedSecret, shownFile, type ToolCallView } from "@/lib/events";
+import { SecretForm } from "./SecretForm";
 import { Artifact } from "./Artifact";
 import { ToolCard } from "./ToolCard";
 import { cx } from "./ui";
@@ -9,7 +10,18 @@ import { cx } from "./ui";
  * A run of tool calls folded into one quiet line ("7 steps"), like a chat app's activity summary.
  * Calls waiting for approval always show in full below it; the rest open on tap.
  */
-export function ToolGroup({ calls, liveOutput, projectId }: { calls: ToolCallView[]; liveOutput: Record<string, string>; projectId?: string }) {
+export function ToolGroup({
+  calls,
+  liveOutput,
+  projectId,
+  onSecretSaved,
+}: {
+  calls: ToolCallView[];
+  liveOutput: Record<string, string>;
+  projectId?: string;
+  /** A key the assistant asked for (request_secret) was saved in its form. */
+  onSecretSaved?: (name: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const pending = calls.filter((c) => c.status === "pending_approval");
   const rest = calls.filter((c) => c.status !== "pending_approval");
@@ -50,11 +62,43 @@ export function ToolGroup({ calls, liveOutput, projectId }: { calls: ToolCallVie
         </div>
       )}
       {pending.map((c) => <ToolCard key={c.id} call={c} liveOutput={liveOutput[c.id]} />)}
+      {rest.map((c) => {
+        const r = requestedSecret(c);
+        return r ? <SecretRequest key={`s-${c.id}`} {...r} onSaved={onSecretSaved} /> : null;
+      })}
       {projectId &&
         rest.map((c) => {
           const f = shownFile(c);
           return f ? <Artifact key={`a-${c.id}`} projectId={projectId} path={f.path} caption={f.caption} /> : null;
         })}
+    </div>
+  );
+}
+
+/** The secure form a request_secret call shows: the value goes to the server, never into the chat. */
+function SecretRequest({ name, reason, where, onSaved }: { name: string; reason: string; where: string; onSaved?: (name: string) => void }) {
+  const [saved, setSaved] = useState(false);
+  return (
+    <div className="space-y-2 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-3">
+      <p className="flex items-center gap-2 text-[14px] font-medium">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-amber-300"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>
+        <span>The assistant needs <span className="font-mono">${name}</span></span>
+      </p>
+      {saved ? (
+        <p className="text-[13px] text-emerald-300">✓ Saved. The assistant can use ${name} now.</p>
+      ) : (
+        <SecretForm
+          initial={{ name }}
+          lockName
+          reason={reason}
+          where={where || undefined}
+          submitLabel="Save securely"
+          onSaved={(n) => {
+            setSaved(true);
+            onSaved?.(n);
+          }}
+        />
+      )}
     </div>
   );
 }

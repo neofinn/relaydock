@@ -3,13 +3,23 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { cx } from "./ui";
+import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "./Attach";
 
 interface Provider { id: string; label: string; model: string; isDefault: boolean }
 
+/** What the message box sends: text, photos for the model, and whether to keep pasted keys as typed. */
+export interface Outgoing {
+  text: string;
+  images?: Array<{ mediaType: string; data: string }>;
+  keepSecrets?: boolean;
+}
+
 /** Create a chat (optionally in a project) and send its first message. Returns the new chat's id. */
-export async function startChat(text: string, opts: { providerConfigId?: string | null; projectId?: string | null }) {
+export async function startChat(msg: Outgoing, opts: { providerConfigId?: string | null; projectId?: string | null }) {
   const { id } = await api<{ id: string }>("/api/threads", { body: { providerConfigId: opts.providerConfigId || null, projectId: opts.projectId ?? null } });
-  await api(`/api/threads/${id}/messages`, { body: { text } });
+  await api(`/api/threads/${id}/messages`, {
+    body: { text: msg.text, images: msg.images?.length ? msg.images : undefined, keepSecrets: msg.keepSecrets || undefined },
+  });
   return id;
 }
 
@@ -22,17 +32,23 @@ export function Composer({
   onSend,
   footer,
   autoFocus,
+  projectId,
 }: {
   placeholder: string;
-  onSend: (text: string, providerId: string) => Promise<void>;
+  onSend: (msg: Outgoing, providerId: string) => Promise<void>;
   footer?: ReactNode;
   autoFocus?: boolean;
+  /** Files attached here go into this project's workspace. */
+  projectId?: string;
 }) {
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [providerId, setProviderId] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const attach = useAttachments({ projectId });
+  const secrets = useSecretsIn(text);
+  const [keepSecrets, setKeepSecrets] = useState(false);
 
   useEffect(() => {
     api<{ providers: Provider[] }>("/api/providers")
@@ -43,14 +59,16 @@ export function Composer({
       .catch(() => setProviders([]));
   }, []);
 
+  const canSend = (!!text.trim() || attach.ready.length > 0) && !attach.busy;
   async function send() {
-    const t = text.trim();
-    if (!t || busy || !providerId) return;
+    if (!canSend || busy || !providerId) return;
+    const msg = attach.build(text.trim());
     setBusy(true);
     setErr(null);
     try {
-      await onSend(t, providerId);
+      await onSend({ ...msg, keepSecrets }, providerId);
       setText("");
+      attach.clear();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -61,7 +79,7 @@ export function Composer({
   if (providers?.length === 0)
     return (
       <div className="rounded-3xl border border-white/10 bg-zinc-900 p-4 text-[14px] text-zinc-400">
-        Add a model to start chatting. <Link href="/settings" className="text-sky-400">Open Settings</Link>
+        Add a model to start chatting. <Link href="/settings/models" className="text-sky-400">Open Settings</Link>
       </div>
     );
 
@@ -75,6 +93,8 @@ export function Composer({
         }}
         className="rounded-3xl border border-white/10 bg-zinc-900 px-3 pt-3 pb-2 focus-within:border-white/20"
       >
+        <AttachmentChips items={attach.items} onRemove={attach.remove} />
+        <SecretBanner text={text} found={secrets} keep={keepSecrets} onKeep={setKeepSecrets} onConnected={(key) => setText((t) => t.split(key).join("").trim())} />
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -85,6 +105,13 @@ export function Composer({
             }
           }}
           autoFocus={autoFocus}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length) {
+              e.preventDefault();
+              attach.add(files);
+            }
+          }}
           rows={2}
           placeholder={placeholder}
           aria-label="Message"
@@ -92,6 +119,9 @@ export function Composer({
           style={{ fieldSizing: "content" } as React.CSSProperties}
         />
         <div className="mt-1 flex items-center gap-2">
+          <span className="-ml-1 scale-[0.82]">
+            <PlusMenu onFiles={attach.add} filesHint={projectId ? "Into the project's workspace" : "Text files; others need a project"} />
+          </span>
           <label className="relative flex min-w-0 items-center gap-1 rounded-full px-2 py-1 text-[13px] text-zinc-400 active:bg-white/5">
             <span className="truncate">{current ? current.model : "Model"}</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M6 9l6 6 6-6" /></svg>
@@ -107,9 +137,9 @@ export function Composer({
           <span className="flex-1" />
           <button
             type="submit"
-            disabled={!text.trim() || busy || !providerId}
+            disabled={!canSend || busy || !providerId}
             aria-label="Send"
-            className={cx("flex h-9 w-9 items-center justify-center rounded-full transition-colors", text.trim() && !busy ? "bg-sky-500 text-white" : "bg-white/10 text-zinc-500")}
+            className={cx("flex h-9 w-9 items-center justify-center rounded-full transition-colors", canSend && !busy ? "bg-sky-500 text-white" : "bg-white/10 text-zinc-500")}
           >
             {busy ? (
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />

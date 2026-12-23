@@ -366,6 +366,25 @@ export class EnvironmentManager {
     return { path: abs, bytes: Buffer.byteLength(content) };
   }
 
+  /** Append a base64 chunk to a workspace file (uploads). The offset must equal the file's size, so retries can't corrupt it. */
+  async appendFile(id: string, path: string, offset: number, data: string) {
+    const abs = wsPath(path);
+    if (abs === WORKSPACE_ROOT) throw new HttpError(400, "Cannot write to the workspace root");
+    if (Buffer.byteLength(data) > 8_400_000) throw new HttpError(413, "Chunk larger than 6 MB");
+    const script = [
+      'mkdir -p -- "$(dirname -- "$1")" || exit 1',
+      'if [ "$2" = 0 ]; then : > "$1" || exit 1; fi',
+      'size=$(stat -c %s -- "$1" 2>/dev/null || echo -1)',
+      'if [ "$size" != "$2" ]; then echo "offset $2 does not match size $size" >&2; cat >/dev/null; exit 3; fi',
+      'base64 -d >> "$1" || exit 1',
+      'stat -c %s -- "$1"',
+    ].join("\n");
+    const r = await this.run(id, ["sh", "-c", script, "sh", abs, String(offset)], { stdin: data, timeoutSec: 120 });
+    if (r.code === 3) throw new HttpError(409, r.stderr.trim() || "Chunk out of order");
+    if (r.code !== 0) throw new HttpError(400, r.stderr.trim() || `Cannot write ${path}`);
+    return { path: abs, size: Number(r.stdout.trim().split("\n").pop()) };
+  }
+
   async listFiles(id: string, path = ".", depth = 2): Promise<ListFilesResponse> {
     const abs = wsPath(path);
     const limit = 2000;

@@ -97,6 +97,10 @@ export class GatewayClient {
   readFile(id: string, path: string, maxBytes?: number) {
     return this.json<ReadFileResponse>("POST", `v1/environments/${id}/files/read`, { path, maxBytes });
   }
+  appendFile(id: string, path: string, offset: number, data: string) {
+    return this.json<{ path: string; size: number }>("POST", `v1/environments/${id}/files/append`, { path, offset, data });
+  }
+
   writeFile(id: string, path: string, content: string) {
     return this.json<{ path: string; bytes: number }>("POST", `v1/environments/${id}/files/write`, { path, content });
   }

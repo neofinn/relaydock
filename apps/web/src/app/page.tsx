@@ -32,7 +32,7 @@ export default function Home() {
       <div className="mx-auto w-full max-w-2xl px-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
         <Composer
           placeholder="Chat with RelayDock"
-          onSend={async (text, providerId) => router.push(`/chat/${await startChat(text, { providerConfigId: providerId })}`)}
+          onSend={async (msg, providerId) => router.push(`/chat/${await startChat(msg, { providerConfigId: providerId })}`)}
         />
         <p className="mt-2 text-center text-[12px] text-zinc-500">For coding, open a project from the menu and ask there.</p>
       </div>

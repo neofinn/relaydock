@@ -1,4 +1,5 @@
 import "server-only";
+import { secretEnv } from "../user-secrets";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { RunEvent, ThreadStatus, ToolCallStatus } from "@/lib/events";
 import { db, schema } from "../db";
@@ -12,7 +13,7 @@ import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
 import { autoApproveWrites } from "./auto-approve";
-import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, type ToolSpec } from "./tools";
+import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
 import { historyFor, withoutThinking } from "./history";
@@ -101,6 +102,7 @@ function systemPrompt(opts: {
   mcp: string[];
   apis: Array<{ name: string; description: string }>;
   server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null;
+  secrets?: string[];
 }) {
   const lines = [
     "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
@@ -166,6 +168,13 @@ function systemPrompt(opts: {
   } else if (!opts.server) {
     lines.push("", "No project environment is attached to this chat, so file and command tools are unavailable. Suggest creating a project if the user needs one.");
   }
+  lines.push(
+    "",
+    "Keys and passwords: when the task needs one the user hasn't given, call request_secret (a secure form) instead of asking them to paste it. Keys the user pastes in a message are saved automatically and appear as $NAME.",
+    opts.secrets?.length
+      ? `Saved secrets, set as environment variables in run_command: ${opts.secrets.map((n) => `$${n}`).join(", ")}. Use them by name (e.g. curl -H "Authorization: Bearer $NAME"); never echo, print or write them into files that get committed.`
+      : "No secrets are saved yet.",
+  );
   if (opts.github) lines.push("GitHub is connected: you can list repos, read files, push branches, and open pull requests/issues (with approval).");
   if (opts.mcp.length) lines.push(`Connected MCP connectors: ${opts.mcp.join(", ")}.`);
   if (opts.apis.length) {
@@ -209,6 +218,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
   });
 
   const ghToken = await loadGithubToken(thread.userId);
+  const secrets = await secretEnv(thread.userId);
   const specs: ToolSpec[] = [];
   let project: typeof schema.projects.$inferSelect | undefined;
   if (thread.projectId) {
@@ -216,7 +226,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
     if (project?.gatewayId) {
       const gateway = await GatewayClient.forGateway(thread.userId, project.gatewayId);
       const env = { projectId: project.id, envId: project.envId, gateway };
-      const envSpecs = [...environmentTools(env, ghToken), ...skillTools(env)];
+      const envSpecs = [...environmentTools(env, ghToken, secrets), ...skillTools(env)];
       specs.push(...(project.autoApprove ? autoApproveWrites(envSpecs) : envSpecs));
     }
   }
@@ -230,6 +240,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
       if (hostExec) specs.push(...serverTools(gateway, gw.technicianMode === "auto" ? "auto" : "ask", gw.label));
     }
   }
+  specs.push(...secretTools(Object.keys(secrets)));
   if (ghToken) specs.push(...githubTools(ghToken));
   const apis = await listApiConnections(thread.userId, true);
   specs.push(...apiTools(thread.userId, apis));
@@ -251,6 +262,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
       mcp: mcp.connections.map((c) => c.connectorName),
       apis: apis.map((a) => ({ name: a.name, description: a.description })),
       server,
+      secrets: Object.keys(secrets),
     }),
     signal,
     emit,
@@ -435,7 +447,7 @@ function launch(thread: ThreadRow, body: (ctx: RunContext) => Promise<void>) {
 }
 
 /** Start a run with a new user message. Pending approvals are treated as denied. */
-export async function startRun(userId: string, threadId: string, text: string) {
+export async function startRun(userId: string, threadId: string, text: string, images: Array<{ mediaType: string; data: string }> = []) {
   const thread = await claim(threadId, userId, ["idle", "error", "awaiting_approval"]);
   if (!thread) throw new ApiError(409, "This chat is already running");
   if (thread.title === "New chat") {
@@ -444,7 +456,11 @@ export async function startRun(userId: string, threadId: string, text: string) {
   }
   launch(thread, async (ctx) => {
     await closeDanglingCalls(ctx, "The user sent a new message instead of approving this action.");
-    await appendMessage(threadId, ctx.provider.userMessage(text));
+    // Photos are stored as Anthropic image blocks whatever the provider; history.ts turns them into OpenAI image parts.
+    const message = images.length
+      ? { role: "user", content: [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text }] }
+      : ctx.provider.userMessage(text);
+    await appendMessage(threadId, message);
     ctx.emit({ type: "message_saved" });
     await loop(ctx, null);
   });
