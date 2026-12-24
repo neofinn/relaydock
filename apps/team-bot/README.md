@@ -14,6 +14,9 @@ How it fits into RelayDock:
 - **Models from RelayDock.** The team runs on the `relaydock` provider: every model call goes to
   RelayDock (`/api/internal/team/complete`), which uses the user's own models from Settings → Models.
   `relaydock` is the user's default model; `relaydock:<model>` picks another model one of their APIs offers.
+- **Scout.** Core staff that researches the live web (prospects, competitors, prices, news, listings) and adds
+  prospects to contacts. It browses with the user's own OpenClaw agent when connected (Team → Bots → Scout:
+  Gateway URL and token), otherwise web search. Private addresses are refused (`TEAMBOT_ALLOW_PRIVATE_URLS=1` to allow).
 - **Connections from RelayDock.** `relaydock_connections` lists the user's connected APIs, MCP connectors and
   GitHub as tools; `relaydock_use` runs one. Reads run straight away; changes go to the team's approval
   queue (Team → Approvals) and run once approved. Keys never leave RelayDock.

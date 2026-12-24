@@ -280,6 +280,33 @@ def create_app(team: Team) -> FastAPI:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:500]}
         return {"ok": True, "reply": resp.text[:200]}
 
+    # --- OpenClaw (the Scout's browser) ------------------------------------------
+
+    @app.get("/api/openclaw", dependencies=api)
+    async def openclaw_status() -> dict[str, Any]:
+        s = team.settings
+        return {
+            "connected": bool(s.openclaw_url and s.openclaw_token),
+            "url": s.openclaw_url,
+            "agent": s.openclaw_agent,
+            "token_hint": ("•••• " + s.openclaw_token[-4:]) if s.openclaw_token else "",
+        }
+
+    @app.post("/api/openclaw/test", dependencies=api)
+    async def openclaw_test() -> dict[str, Any]:
+        from .tools.base import ToolContext, ToolError
+        from .tools.openclaw import OPENCLAW_BROWSE
+
+        ctx = ToolContext(team.settings, team.store, "scout")
+        try:
+            reply = await asyncio.wait_for(
+                OPENCLAW_BROWSE.handler({"task": "Connection test from MyOps: reply with exactly OK. Do not browse."}, ctx),
+                timeout=120,
+            )
+        except (ToolError, asyncio.TimeoutError) as exc:
+            return {"ok": False, "error": str(exc) or "OpenClaw did not answer within 2 minutes."}
+        return {"ok": True, "reply": reply[:200]}
+
     # --- the Scribe's notes and the Video Producer's videos ----------------------
 
     @app.get("/api/notes", dependencies=api)
