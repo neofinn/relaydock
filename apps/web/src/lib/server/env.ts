@@ -43,6 +43,12 @@ export const env = {
     const v = process.env.RELAYDOCK_TECHNICIAN_TOKEN ?? "";
     return v.length >= 32 ? v : undefined;
   },
+  /** The team bot (apps/team-bot), on the private network; the secret is shared with it. */
+  get teamBot() {
+    const url = process.env.RELAYDOCK_TEAMBOT_URL;
+    const secret = process.env.RD_TEAMBOT_SECRET ?? "";
+    return secret.length >= 32 ? { url: (url || "http://team-bot:8000").replace(/\/$/, ""), secret } : undefined;
+  },
   get githubClientId() {
     return process.env.GITHUB_CLIENT_ID || undefined;
   },
