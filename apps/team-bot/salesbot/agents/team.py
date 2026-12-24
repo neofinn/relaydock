@@ -441,12 +441,15 @@ class Team:
 
     # --- public API used by chat front-ends --------------------------------
 
-    async def handle(self, chat_id: str, text: str) -> str:
-        """Process one message from the owner through the Manager."""
-        history = [
-            Message(role="user" if role == "user" else "assistant", text=t)
-            for role, t in await self.store.recent_chat(chat_id, RECENT_MESSAGES)
-        ]
+    async def handle(self, chat_id: str, text: str, user_saved: bool = False) -> str:
+        """Process one message from the owner through the Manager.
+
+        user_saved: the message is already in the chat history (saved as soon as it was sent, so it survives the
+        owner leaving the page); it is left out of the history given to the Manager and not saved again."""
+        rows = await self.store.recent_chat(chat_id, RECENT_MESSAGES + (1 if user_saved else 0))
+        if user_saved and rows and rows[-1] == ("user", text):
+            rows = rows[:-1]
+        history = [Message(role="user" if role == "user" else "assistant", text=t) for role, t in rows[-RECENT_MESSAGES:]]
         memory, _ = await self.store.get_memory(chat_id)
         ask = text
         if self.settings.auto_refine and needs_refine(text):
@@ -464,7 +467,8 @@ class Team:
                 f"The Manager couldn't reach its AI model ({self.settings.default_model}): {exc}\n"
                 "Check that the API key for this provider is set and valid."
             )
-        await self.store.add_chat(chat_id, "user", text)
+        if not user_saved:
+            await self.store.add_chat(chat_id, "user", text)
         await self.store.add_chat(chat_id, "assistant", reply)
         await self.update_memory(chat_id)
         return reply
