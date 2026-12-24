@@ -12,7 +12,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
   const thread = await loadThread(user.id, id);
-  const [provider] = thread.providerConfigId
+  const [pc] = thread.providerConfigId
     ? await db
         .select({ id: schema.providerConfigs.id, label: schema.providerConfigs.label, model: schema.providerConfigs.model })
         .from(schema.providerConfigs)
@@ -23,7 +23,8 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
     : [];
   return NextResponse.json({
     thread: { id: thread.id, title: thread.title, status: thread.status, lastError: thread.lastError, providerKind: thread.providerKind },
-    provider: provider ?? null,
+    // The model this chat uses: one it picked, else its provider's default.
+    provider: pc ? { ...pc, model: thread.model || pc.model } : null,
     project: project ?? null,
     gatewayId: thread.kind === "technician" ? thread.gatewayId : null,
     timeline: await buildTimeline(thread.id),
@@ -34,10 +35,13 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
   await loadThread(user.id, id);
-  const b = await body(req, z.object({ title: z.string().min(1).max(120).optional(), providerConfigId: z.string().uuid().optional() }));
+  const b = await body(
+    req,
+    z.object({ title: z.string().min(1).max(120).optional(), providerConfigId: z.string().uuid().optional(), model: z.string().min(1).max(200).nullish() }),
+  );
   if (b.title) await db.update(schema.threads).set({ title: b.title }).where(eq(schema.threads.id, id));
   // Another model for this chat: it carries on with the whole conversation.
-  if (b.providerConfigId) await switchThreadProvider(user.id, id, b.providerConfigId);
+  if (b.providerConfigId) await switchThreadProvider(user.id, id, b.providerConfigId, b.model);
   return NextResponse.json({ ok: true });
 });
 

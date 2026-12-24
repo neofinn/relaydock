@@ -70,6 +70,8 @@ function QuickProvider({ service, onDone }: { service: LlmService; onDone: () =>
           baseUrl: m.baseUrl,
           apiKey: apiKey.trim(),
           options: m.kind === "anthropic" ? { effort: "high" } : {},
+          // Every model on the same endpoint, so chats can switch between them without adding the key again.
+          models: d.models.filter((x) => x.kind === m.kind && x.baseUrl === m.baseUrl).map((x) => x.id),
         },
       });
       onDone();
@@ -234,6 +236,7 @@ export function Models() {
               badges={<>{p.isDefault && <Badge tone="sky">default</Badge>}<Badge>{p.kind === "anthropic" ? "Anthropic" : "OpenAI"}</Badge></>}
             >
               <p className="break-all text-[12px] text-zinc-500">{p.baseUrl ?? "api.anthropic.com"}</p>
+              <DefaultModel provider={p} onSaved={() => void load()} />
               {msg[p.id] && <p className="text-[12px] text-zinc-400">{msg[p.id]}</p>}
               <div className="flex flex-wrap gap-2">
                 <Button variant="subtle" className={smallBtn} onClick={act(p.id, () => api(`/api/providers/${p.id}/test`, { body: {} }), (r) => {
@@ -249,5 +252,59 @@ export function Models() {
       )}
       {providers?.length === 0 && !adding && <p className="px-1 text-[13px] text-zinc-500">Add an Anthropic API key or any OpenAI-compatible endpoint.</p>}
     </section>
+  );
+}
+
+/** Change which of the API's models new chats start with. Each chat can still pick any model from its header. */
+function DefaultModel({ provider, onSaved }: { provider: Provider; onSaved: () => void }) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const load = useCallback(
+    async (refresh = false) => {
+      setErr(null);
+      try {
+        const r = await api<{ models: string[]; error: string | null }>(`/api/providers/${provider.id}/models${refresh ? "?refresh=1" : ""}`);
+        setModels(r.models);
+        if (r.error) setErr(`Couldn't refresh the list: ${r.error}`);
+      } catch (e) {
+        setErr((e as Error).message);
+      }
+    },
+    [provider.id],
+  );
+  useEffect(() => void load(), [load]);
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-[13px] text-zinc-400">Default model</span>
+        <select
+          className="min-h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2 text-[13px]"
+          value={provider.model}
+          disabled={!models}
+          onChange={async (e) => {
+            setErr(null);
+            setSaved(false);
+            try {
+              await api(`/api/providers/${provider.id}`, { method: "PATCH", body: { model: e.target.value } });
+              setSaved(true);
+              onSaved();
+            } catch (er) {
+              setErr((er as Error).message);
+            }
+          }}
+        >
+          {(models ?? [provider.model]).map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+        <button type="button" onClick={() => void load(true)} className="shrink-0 px-1 text-[12px] text-sky-400">Refresh</button>
+      </div>
+      <p className="text-[12px] text-zinc-500">
+        {models ? `${models.length} model${models.length === 1 ? "" : "s"} on this API. ` : "Loading models… "}
+        Any of them can be picked in a chat from the model name at the top.
+      </p>
+      {saved && <p className="text-[12px] text-emerald-300">✓ New chats start with {provider.model}</p>}
+      {err && <p className="text-[12px] text-amber-300">{err}</p>}
+    </div>
   );
 }

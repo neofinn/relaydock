@@ -8,6 +8,7 @@ import { ToolGroup } from "@/components/ToolGroup";
 import { Badge, ErrorText, Header, cx } from "@/components/ui";
 import { NewChatButton } from "@/components/Drawer";
 import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "@/components/Attach";
+import { ModelSelect, useProviderModels } from "@/components/ModelSelect";
 
 interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
@@ -17,46 +18,28 @@ interface ThreadData {
   timeline: TimelineItem[];
 }
 
-interface ProviderOption { id: string; label: string; model: string; isDefault: boolean }
-
 /**
- * The chat's model, as a tap-to-change picker. Switching keeps the whole conversation: the next message (or Continue)
- * goes on with the new model where the chat left off.
+ * The chat's model, as a tap-to-change picker listing every model of every connected API. Switching keeps the whole
+ * conversation: the next message (or Continue) goes on with the new model where the chat left off.
  */
 function ModelPicker({ threadId, current, disabled, onChanged }: { threadId: string; current: ThreadData["provider"]; disabled: boolean; onChanged: (err?: string) => void }) {
-  const [options, setOptions] = useState<ProviderOption[]>([]);
-  // Loaded on open and again on each tap, so a model just added in Settings is there.
-  const load = useCallback(() => {
-    api<{ providers: ProviderOption[] }>("/api/providers").then((r) => setOptions(r.providers)).catch(() => {});
-  }, []);
-  useEffect(load, [load]);
-  const label = current ? current.model : "Model removed: pick one";
+  const { providers } = useProviderModels();
   return (
-    <label className={cx("relative inline-flex max-w-full items-center gap-0.5", current ? "text-zinc-500" : "text-amber-400")}>
-      <span className="truncate">{label}</span>
-      {options.length > 0 && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="shrink-0"><path d="M6 9l6 6 6-6" /></svg>}
-      {options.length > 0 && (
-        <select
-          aria-label="Model for this chat"
-          disabled={disabled}
-          onFocus={load}
-          onPointerDown={load}
-          value={current?.id ?? ""}
-          onChange={async (e) => {
-            try {
-              await api(`/api/threads/${threadId}`, { method: "PATCH", body: { providerConfigId: e.target.value } });
-              onChanged();
-            } catch (err) {
-              onChanged((err as Error).message);
-            }
-          }}
-          className="absolute inset-0 opacity-0"
-        >
-          {!current && <option value="">Pick a model</option>}
-          {options.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}
-        </select>
-      )}
-    </label>
+    <ModelSelect
+      providers={providers ?? []}
+      value={current ? { providerId: current.id, model: current.model } : null}
+      disabled={disabled}
+      placeholder={current ? current.model : "Model removed: pick one"}
+      className={current ? "text-zinc-500" : "text-amber-400"}
+      onChange={async (c) => {
+        try {
+          await api(`/api/threads/${threadId}`, { method: "PATCH", body: { providerConfigId: c.providerId, model: c.model } });
+          onChanged();
+        } catch (err) {
+          onChanged((err as Error).message);
+        }
+      }}
+    />
   );
 }
 
