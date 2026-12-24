@@ -68,6 +68,8 @@ class Settings:
     relaydock_url: str = ""
     relaydock_secret: str = ""
     relaydock_user: str = ""
+    # Refuse OpenClaw addresses on private networks (set for teams packaged with RelayDock).
+    block_private_urls: bool = False
     # API router: comma-separated model chain, tried in order. Empty = the free API hunter's chain.
     router_models: str = ""
     # "free": free models first, your paid accounts as fallback. "quality": the reverse.

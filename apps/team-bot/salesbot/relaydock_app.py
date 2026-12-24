@@ -34,6 +34,8 @@ def user_settings(base: Settings, user: str) -> Settings:
         data_dir=os.path.join(base.data_dir, "users", user),
         relaydock_user=user,
         web_token="",  # RelayDock is the front door
+        # Users bring their own OpenClaw address: keep it off the server's private network.
+        block_private_urls=os.environ.get("TEAMBOT_ALLOW_PRIVATE_URLS", "") != "1",
     )
     if base.default_model_auto:
         s.default_model = pick_default_model(s)
