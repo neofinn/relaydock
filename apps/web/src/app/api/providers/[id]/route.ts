@@ -35,6 +35,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
       ...(b.model !== undefined && { model: b.model }),
       ...(b.isDefault && { isDefault: true }),
       ...(b.options !== undefined && { options: b.options }),
+      ...(b.models !== undefined && { models: b.models, modelsFetchedAt: new Date() }),
       secretId,
     })
     .where(eq(schema.providerConfigs.id, id));

@@ -70,6 +70,9 @@ export const providerConfigs = pgTable("provider_configs", {
   isDefault: boolean("is_default").notNull().default(false),
   /** Provider options, e.g. { effort: "high", maxTokens: 64000 }. */
   options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
+  /** Every model this API offers (from its model list), so a chat can switch between them. */
+  models: jsonb("models").$type<string[]>().notNull().default([]),
+  modelsFetchedAt: timestamp("models_fetched_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -226,6 +229,8 @@ export const threads = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     providerConfigId: uuid("provider_config_id").references(() => providerConfigs.id, { onDelete: "set null" }),
+    /** A model of that provider picked for this chat; null means the provider's default model. */
+    model: text("model"),
     /** "technician": a chat about a server (gatewayId) with host command tools; "chat": everything else. */
     kind: text("kind").$type<"chat" | "technician">().notNull().default("chat"),
     gatewayId: uuid("gateway_id").references(() => gateways.id, { onDelete: "set null" }),

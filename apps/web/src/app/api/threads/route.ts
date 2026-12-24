@@ -31,7 +31,7 @@ export const GET = route(async (req: Request) => {
 
 export const POST = route(async (req: Request) => {
   const user = await requireUser(req);
-  const b = await body(req, z.object({ projectId: z.string().uuid().nullish(), providerConfigId: z.string().uuid().nullish() }));
+  const b = await body(req, z.object({ projectId: z.string().uuid().nullish(), providerConfigId: z.string().uuid().nullish(), model: z.string().min(1).max(200).nullish() }));
   const providers = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.userId, user.id));
   const provider = b.providerConfigId ? providers.find((p) => p.id === b.providerConfigId) : (providers.find((p) => p.isDefault) ?? providers[0]);
   if (!provider) throw new ApiError(400, "Add a model provider in Settings first");
@@ -41,7 +41,13 @@ export const POST = route(async (req: Request) => {
   }
   const [thread] = await db
     .insert(schema.threads)
-    .values({ userId: user.id, projectId: b.projectId ?? null, providerConfigId: provider.id, providerKind: provider.kind })
+    .values({
+      userId: user.id,
+      projectId: b.projectId ?? null,
+      providerConfigId: provider.id,
+      providerKind: provider.kind,
+      model: b.model && b.model !== provider.model ? b.model : null,
+    })
     .returning({ id: schema.threads.id });
   return NextResponse.json({ id: thread!.id }, { status: 201 });
 });

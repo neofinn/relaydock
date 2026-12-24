@@ -43,6 +43,13 @@
       "when": 1797989338577,
       "tag": "0005_user_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798089276560,
+      "tag": "0006_chat_model_switch",
+      "breakpoints": true
     }
   ]
 }

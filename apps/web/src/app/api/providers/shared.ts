@@ -17,4 +17,6 @@ export const ProviderBody = z.object({
   apiKey: z.string().max(4096).optional(),
   isDefault: z.boolean().optional(),
   options: ProviderOptions.optional(),
+  /** Models the API offers (e.g. from key detection), so chats can switch between them. */
+  models: z.array(z.string().min(1).max(200)).max(500).optional(),
 });

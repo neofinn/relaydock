@@ -28,7 +28,17 @@ export const POST = route(async (req: Request) => {
   if (isDefault) await db.update(schema.providerConfigs).set({ isDefault: false }).where(eq(schema.providerConfigs.userId, user.id));
   const [row] = await db
     .insert(schema.providerConfigs)
-    .values({ userId: user.id, kind: b.kind, label: b.label, baseUrl: b.baseUrl ?? null, model: b.model, secretId, isDefault, options: b.options ?? {} })
+    .values({
+      userId: user.id,
+      kind: b.kind,
+      label: b.label,
+      baseUrl: b.baseUrl ?? null,
+      model: b.model,
+      secretId,
+      isDefault,
+      options: b.options ?? {},
+      ...(b.models?.length ? { models: b.models, modelsFetchedAt: new Date() } : {}),
+    })
     .returning({ id: schema.providerConfigs.id });
   await audit(user.id, "provider.create", row!.id, { kind: b.kind, model: b.model });
   return NextResponse.json({ id: row!.id }, { status: 201 });

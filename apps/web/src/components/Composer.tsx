@@ -4,8 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { cx } from "./ui";
 import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "./Attach";
+import { ModelSelect, useProviderModels, type ModelChoice } from "./ModelSelect";
 
-interface Provider { id: string; label: string; model: string; isDefault: boolean }
 
 /** What the message box sends: text, photos for the model, and whether to keep pasted keys as typed. */
 export interface Outgoing {
@@ -15,8 +15,10 @@ export interface Outgoing {
 }
 
 /** Create a chat (optionally in a project) and send its first message. Returns the new chat's id. */
-export async function startChat(msg: Outgoing, opts: { providerConfigId?: string | null; projectId?: string | null }) {
-  const { id } = await api<{ id: string }>("/api/threads", { body: { providerConfigId: opts.providerConfigId || null, projectId: opts.projectId ?? null } });
+export async function startChat(msg: Outgoing, opts: { providerConfigId?: string | null; model?: string | null; projectId?: string | null }) {
+  const { id } = await api<{ id: string }>("/api/threads", {
+    body: { providerConfigId: opts.providerConfigId || null, model: opts.model ?? null, projectId: opts.projectId ?? null },
+  });
   await api(`/api/threads/${id}/messages`, {
     body: { text: msg.text, images: msg.images?.length ? msg.images : undefined, keepSecrets: msg.keepSecrets || undefined },
   });
@@ -35,14 +37,15 @@ export function Composer({
   projectId,
 }: {
   placeholder: string;
-  onSend: (msg: Outgoing, providerId: string) => Promise<void>;
+  onSend: (msg: Outgoing, choice: ModelChoice) => Promise<void>;
   footer?: ReactNode;
   autoFocus?: boolean;
   /** Files attached here go into this project's workspace. */
   projectId?: string;
 }) {
-  const [providers, setProviders] = useState<Provider[] | null>(null);
-  const [providerId, setProviderId] = useState("");
+  const { providers } = useProviderModels();
+  const [choice, setChoice] = useState<ModelChoice | null>(null);
+  const providerId = choice?.providerId ?? "";
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -50,14 +53,12 @@ export function Composer({
   const secrets = useSecretsIn(text);
   const [keepSecrets, setKeepSecrets] = useState(false);
 
+  // Start on the default provider's default model.
   useEffect(() => {
-    api<{ providers: Provider[] }>("/api/providers")
-      .then((r) => {
-        setProviders(r.providers);
-        setProviderId((r.providers.find((p) => p.isDefault) ?? r.providers[0])?.id ?? "");
-      })
-      .catch(() => setProviders([]));
-  }, []);
+    if (choice || !providers?.length) return;
+    const p = providers.find((x) => x.isDefault) ?? providers[0]!;
+    setChoice({ providerId: p.id, model: null });
+  }, [providers, choice]);
 
   const canSend = (!!text.trim() || attach.ready.length > 0) && !attach.busy;
   async function send() {
@@ -66,7 +67,7 @@ export function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ ...msg, keepSecrets }, providerId);
+      await onSend({ ...msg, keepSecrets }, choice!);
       setText("");
       attach.clear();
     } catch (e) {
@@ -83,7 +84,6 @@ export function Composer({
       </div>
     );
 
-  const current = providers?.find((p) => p.id === providerId);
   return (
     <div>
       <form
@@ -122,18 +122,13 @@ export function Composer({
           <span className="-ml-1 scale-[0.82]">
             <PlusMenu onFiles={attach.add} filesHint={projectId ? "Into the project's workspace" : "Text files; others need a project"} />
           </span>
-          <label className="relative flex min-w-0 items-center gap-1 rounded-full px-2 py-1 text-[13px] text-zinc-400 active:bg-white/5">
-            <span className="truncate">{current ? current.model : "Model"}</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M6 9l6 6 6-6" /></svg>
-            <select
-              aria-label="Model"
-              value={providerId}
-              onChange={(e) => setProviderId(e.target.value)}
-              className="absolute inset-0 opacity-0"
-            >
-              {providers?.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}
-            </select>
-          </label>
+          <ModelSelect
+            providers={providers ?? []}
+            value={choice}
+            onChange={setChoice}
+            placeholder="Model"
+            className="rounded-full px-2 py-1 text-[13px] text-zinc-400 active:bg-white/5"
+          />
           <span className="flex-1" />
           <button
             type="submit"
