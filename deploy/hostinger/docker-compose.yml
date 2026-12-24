@@ -59,6 +59,9 @@ services:
       RELAYDOCK_DEFAULT_GATEWAY_SECRET: ${RD_GATEWAY_SECRET}
       # technician.sh on the host reports problems with this token (POST /api/technician/report)
       RELAYDOCK_TECHNICIAN_TOKEN: ${RD_TECHNICIAN_TOKEN:-}
+      # The team bot (Team in the menu) on the private network; it reaches back to web with the same secret.
+      RELAYDOCK_TEAMBOT_URL: http://team-bot:8000
+      RD_TEAMBOT_SECRET: ${RD_TEAMBOT_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     ports:
@@ -110,6 +113,25 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     networks: [backend]
 
+  # Your personal team of AI bot employees (apps/team-bot): one private team per user, run on their RelayDock
+  # models and connections through web. Not published: only web reaches it.
+  team-bot:
+    pull_policy: never
+    image: relaydock/team-bot:latest
+    restart: unless-stopped
+    environment:
+      RELAYDOCK_URL: http://web:3000
+      RD_TEAMBOT_SECRET: ${RD_TEAMBOT_SECRET:-}
+    volumes:
+      - teambot_data:/data
+    networks: [edge, backend]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   # Builds the per-project environment image, then exits. env-gateway starts after it.
   workspace-image:
     pull_policy: never
@@ -145,5 +167,6 @@ networks:
 
 volumes:
   pgdata: {}
+  teambot_data: {}
   caddy_data: {}
   caddy_config: {}

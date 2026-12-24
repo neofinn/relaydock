@@ -1,0 +1,137 @@
+import "server-only";
+import { asc, eq } from "drizzle-orm";
+import { timingSafeEqual } from "node:crypto";
+import { db, schema } from "./db";
+import { ApiError } from "./http";
+import { env } from "./env";
+import { getSecret } from "./secrets";
+import { githubToken } from "./github";
+import { listApiConnections } from "./api-connections";
+import { openUserConnectors } from "./mcp";
+import { historyFor, withoutThinking } from "./agent/history";
+import { displayFor, makeProvider, type ProviderKind } from "./agent/providers";
+import { apiTools, githubTools, mcpTools, type ToolSpec } from "./agent/tools";
+
+/**
+ * The bridge the team bot (apps/team-bot) uses to reach a user's RelayDock models and connections.
+ * The team bot sends the shared secret and the user's id; nothing here is reachable without the secret.
+ */
+export async function teamBotUser(req: Request): Promise<string> {
+  const secret = env.teamBot?.secret;
+  if (!secret) throw new ApiError(404, "Team bot is not set up");
+  const supplied = Buffer.from((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
+  const want = Buffer.from(secret);
+  if (supplied.length !== want.length || !timingSafeEqual(supplied, want)) throw new ApiError(401, "Not authorized");
+  const userId = req.headers.get("x-relaydock-user") ?? "";
+  if (!/^[0-9a-f-]{36}$/.test(userId)) throw new ApiError(400, "Missing user");
+  const [u] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId));
+  if (!u) throw new ApiError(404, "Unknown user");
+  return u.id;
+}
+
+type ProviderRow = typeof schema.providerConfigs.$inferSelect;
+
+/** The model for a team call: null = the user's default; "<provider id>/<model>"; or a model name any of their APIs offers. */
+export async function pickModel(userId: string, ref: string | null | undefined): Promise<{ pc: ProviderRow; model: string }> {
+  const rows = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.userId, userId)).orderBy(asc(schema.providerConfigs.createdAt));
+  if (!rows.length) throw new ApiError(400, "No AI model is connected in RelayDock yet: add one in Settings → Models.");
+  const fallback = rows.find((p) => p.isDefault) ?? rows[0]!;
+  const want = (ref ?? "").trim();
+  if (!want) return { pc: fallback, model: fallback.model };
+  const slash = want.indexOf("/");
+  if (slash > 0) {
+    const byId = rows.find((p) => p.id === want.slice(0, slash));
+    if (byId) return { pc: byId, model: want.slice(slash + 1) || byId.model };
+  }
+  const byModel = rows.find((p) => p.model === want) ?? rows.find((p) => ((p as { models?: string[] }).models ?? []).includes(want));
+  if (!byModel) throw new ApiError(400, `No RelayDock API offers the model ${want}. Connected: ${rows.map((p) => p.model).join(", ")}`);
+  return { pc: byModel, model: want };
+}
+
+interface NeutralCall { id: string; name: string; arguments?: Record<string, unknown> }
+interface NeutralResult { call_id: string; name: string; content: string; is_error?: boolean }
+interface NeutralRaw { key?: string; assistant?: Record<string, unknown> }
+export interface NeutralMessage {
+  role: "user" | "assistant" | "tool";
+  text?: string;
+  tool_calls?: NeutralCall[];
+  tool_results?: NeutralResult[];
+  raw?: NeutralRaw | null;
+}
+
+/** Provider-neutral messages → the provider's native history. Native turns from the same model are replayed as-is. */
+export function nativeHistory(messages: NeutralMessage[], kind: ProviderKind, key: string) {
+  const stored: unknown[] = [];
+  for (const m of messages) {
+    if (m.role === "user") stored.push({ role: "user", content: m.text || "(empty)" });
+    else if (m.role === "tool") {
+      for (const r of m.tool_results ?? [])
+        stored.push({ role: "tool", tool_call_id: r.call_id, content: r.is_error ? `ERROR: ${r.content}` : r.content });
+    } else if (m.raw?.assistant) {
+      stored.push(m.raw.key === key ? m.raw.assistant : (withoutThinking(m.raw.assistant) ?? m.raw.assistant));
+    } else {
+      const a: Record<string, unknown> = { role: "assistant", content: m.text || null };
+      if (m.tool_calls?.length)
+        a.tool_calls = m.tool_calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.arguments ?? {}) } }));
+      stored.push(a);
+    }
+  }
+  return historyFor(stored, kind === "anthropic" ? "anthropic" : "openai_compatible");
+}
+
+/** One model turn for the team bot, with the user's own RelayDock model. */
+export async function teamComplete(
+  userId: string,
+  b: { model?: string | null; system: string; messages: NeutralMessage[]; tools: { name: string; description: string; parameters: Record<string, unknown> }[] },
+) {
+  const { pc, model } = await pickModel(userId, b.model);
+  const kind = pc.kind as ProviderKind;
+  const key = `${pc.id}/${model}`;
+  const provider = makeProvider(kind, {
+    apiKey: pc.secretId ? await getSecret(userId, pc.secretId) : "",
+    baseUrl: pc.baseUrl,
+    model,
+    options: pc.options,
+  });
+  const turn = await provider.runTurn({
+    system: b.system,
+    history: nativeHistory(b.messages, kind, key),
+    tools: b.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })),
+    signal: AbortSignal.timeout(10 * 60_000),
+    emit: () => {},
+  });
+  const text = displayFor(kind)(turn.assistant).text;
+  if (turn.stop === "refusal") return { ok: false as const, error: turn.stopDetail ?? "The model refused this request." };
+  return {
+    ok: true as const,
+    text,
+    stop: turn.stop === "tool_use" ? "tool_use" : turn.stop === "max_tokens" ? "max_tokens" : "end_turn",
+    tool_calls: turn.toolCalls.map((c) => ({
+      id: c.id,
+      name: c.name,
+      arguments: c.input && typeof c.input === "object" ? (c.input as Record<string, unknown>) : {},
+    })),
+    raw: { key, assistant: turn.assistant },
+    model: { provider: pc.label, model },
+  };
+}
+
+/** The user's RelayDock connections as tools: connected APIs, MCP connectors and GitHub. Call close() when done. */
+export async function teamTools(userId: string): Promise<{ tools: ToolSpec[]; close: () => Promise<void> }> {
+  const tools: ToolSpec[] = [];
+  tools.push(...apiTools(userId, await listApiConnections(userId, true)));
+  const gh = await githubToken(userId);
+  if (gh) tools.push(...githubTools(gh));
+  const mcp = await openUserConnectors(userId);
+  tools.push(...mcpTools(mcp.connections));
+  return { tools, close: async () => void (await mcp.close().catch(() => {})) };
+}
+
+/** A tool's risk for a sample input (its classifier may need a valid input). */
+export function riskHint(t: ToolSpec): string {
+  try {
+    return t.classify({}).risk;
+  } catch {
+    return "write";
+  }
+}

@@ -10,6 +10,10 @@ if ! grep -q '^RD_TECHNICIAN_TOKEN=.\+' .env; then
   sed -i '/^RD_TECHNICIAN_TOKEN=/d' .env
   printf '\nRD_TECHNICIAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 fi
+if ! grep -q '^RD_TEAMBOT_SECRET=.\+' .env; then
+  sed -i '/^RD_TEAMBOT_SECRET=/d' .env
+  printf '\nRD_TEAMBOT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+fi
 if from_source; then
   git -C ../.. pull --ff-only
   compose up -d --build
@@ -21,7 +25,7 @@ else
     exec ./update.sh --kit-updated
   fi
   # shellcheck disable=SC2046
-  pull_images env-gateway workspace $(profile_images)
+  pull_images env-gateway workspace team-bot $(profile_images)
   compose up -d --remove-orphans
 fi
 docker image prune -f >/dev/null

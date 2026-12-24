@@ -1,6 +1,6 @@
 name: Images
 # Builds RelayDock's ready-built images and publishes them to GitHub's container registry:
-#   ghcr.io/<owner>/relaydock-{web,env-gateway,workspace,workspace-mobile,workspace-studio}:latest (and :<sha>)
+#   ghcr.io/<owner>/relaydock-{web,env-gateway,team-bot,workspace,workspace-mobile,workspace-studio}:latest (and :<sha>)
 # Servers install and update from these (deploy/hostinger/images.sh), so they never need the source code.
 on:
   push:
@@ -23,6 +23,7 @@ jobs:
         include:
           - { name: web, context: ., file: apps/web/Dockerfile, target: "" }
           - { name: env-gateway, context: ., file: apps/env-gateway/Dockerfile, target: "" }
+          - { name: team-bot, context: apps/team-bot, file: apps/team-bot/Dockerfile, target: "" }
           - { name: workspace, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: workspace }
           - { name: workspace-mobile, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: mobile }
           - { name: workspace-studio, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: studio }
