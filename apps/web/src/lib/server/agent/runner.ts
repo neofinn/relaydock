@@ -1,4 +1,5 @@
 import { isChatModel } from "@/lib/models";
+import { mediaSources } from "../media";
 import "server-only";
 import { secretEnv } from "../user-secrets";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -14,7 +15,7 @@ import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
 import { autoApproveWrites } from "./auto-approve";
-import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
+import { apiTools, environmentTools, mediaTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
 import { historyFor, withoutThinking } from "./history";
@@ -107,7 +108,9 @@ function systemPrompt(opts: {
   apis: Array<{ name: string; description: string }>;
   server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null;
   secrets?: string[];
+  media?: { image: boolean; video: boolean };
 }) {
+  const media = opts.media;
   const lines = [
     "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
     "",
@@ -186,6 +189,16 @@ function systemPrompt(opts: {
     lines.push("", "Connected APIs (use api_docs to read their documentation, then api_request; keys are added for you):");
     for (const a of opts.apis) lines.push(`- ${a.name}${a.description ? `: ${a.description}` : ""}`);
   }
+  if (media?.image || media?.video) {
+    lines.push(
+      "",
+      "Pictures and videos:",
+      `- You can make ${[media.image && "images (generate_image)", media.video && "videos (generate_video)"].filter(Boolean).join(" and ")} with the user's connected API. When they ask for a picture or video, or to change or animate a photo, use these tools: chat models can't draw.`,
+      "- A photo they attached is input_images: [1] (the latest). To animate an image you made, pass its id in media_ids.",
+      "- These are paid. For video, say which model, length and resolution you'll use (Grok Imagine is cheap; Seedance and Veo cost much more per second) and keep to what they asked.",
+      "- Only edit photos of real people in ways the person (or a child's parent) would welcome; never sexual, humiliating or deceptive images of real people.",
+    );
+  }
   return lines.join("\n");
 }
 
@@ -256,6 +269,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
     }
   }
   specs.push(...secretTools(Object.keys(secrets)));
+  if (thread.kind !== "technician") specs.push(...mediaTools(thread.userId, thread.id, await mediaSources(thread.userId).catch(() => [])));
   if (ghToken) specs.push(...githubTools(ghToken));
   const apis = await listApiConnections(thread.userId, true);
   specs.push(...apiTools(thread.userId, apis));
@@ -278,6 +292,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
       apis: apis.map((a) => ({ name: a.name, description: a.description })),
       server,
       secrets: Object.keys(secrets),
+      media: { image: specs.some((s) => s.name === "generate_image"), video: specs.some((s) => s.name === "generate_video") },
     }),
     signal,
     emit,

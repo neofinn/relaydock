@@ -96,6 +96,35 @@ export function Artifact({ projectId, path, caption }: { projectId: string; path
   );
 }
 
+/** An image or video the assistant made in the chat (generate_image / generate_video), served from /api/media/:id. */
+export function MediaCard({ id, kind, caption }: { id: string; kind: "image" | "video"; caption?: string }) {
+  const url = `/api/media/${id}`;
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900">
+      {failed ? (
+        <p className="px-4 py-6 text-center text-[13px] text-zinc-400">Couldn&apos;t load this {kind}.</p>
+      ) : kind === "video" ? (
+        <video src={url} controls playsInline preload="metadata" className="max-h-[70vh] w-full bg-black" onError={() => setFailed(true)} />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={caption || "Generated image"} className="max-h-[70vh] w-full bg-black object-contain" onError={() => setFailed(true)} />
+      )}
+      <div className="flex items-center gap-2 border-t border-white/10 px-3 py-2">
+        <p className="min-w-0 flex-1 truncate text-[12px] text-zinc-500">{caption}</p>
+        {kind === "image" && (
+          <a href={url} target="_blank" rel="noopener" className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-200">
+            Open
+          </a>
+        )}
+        <a href={`${url}?download=1`} className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-200">
+          Save
+        </a>
+      </div>
+    </div>
+  );
+}
+
 /** A small tile for the Artifacts gallery. */
 export function ArtifactTile({ projectId, path, onOpen }: { projectId: string; path: string; onOpen: () => void }) {
   const url = useFileUrl(projectId, path);

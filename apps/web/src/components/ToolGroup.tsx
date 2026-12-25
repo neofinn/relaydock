@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { requestedSecret, shownFile, type ToolCallView } from "@/lib/events";
+import { generatedMedia, requestedSecret, shownFile, type ToolCallView } from "@/lib/events";
 import { SecretForm } from "./SecretForm";
-import { Artifact } from "./Artifact";
+import { Artifact, MediaCard } from "./Artifact";
 import { ToolCard } from "./ToolCard";
 import { cx } from "./ui";
 
@@ -66,6 +66,7 @@ export function ToolGroup({
         const r = requestedSecret(c);
         return r ? <SecretRequest key={`s-${c.id}`} {...r} onSaved={onSecretSaved} /> : null;
       })}
+      {rest.flatMap((c) => generatedMedia(c).map((m) => <MediaCard key={`m-${m.id}`} id={m.id} kind={m.kind} caption={inputPrompt(c.input)} />))}
       {projectId &&
         rest.map((c) => {
           const f = shownFile(c);
@@ -74,6 +75,11 @@ export function ToolGroup({
     </div>
   );
 }
+
+const inputPrompt = (input: unknown) => {
+  const p = (input as { prompt?: unknown } | null)?.prompt;
+  return typeof p === "string" ? p : "";
+};
 
 /** The secure form a request_secret call shows: the value goes to the server, never into the chat. */
 function SecretRequest({ name, reason, where, onSaved }: { name: string; reason: string; where: string; onSaved?: (name: string) => void }) {

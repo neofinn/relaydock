@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Risk, RunEvent } from "@/lib/events";
 import { db, schema } from "../db";
 import { GatewayClient } from "../gateway-client";
@@ -10,6 +10,7 @@ import { classifyCommand, classifyHostCommand } from "./risk";
 import { callApi, readDocs, type ApiConnection } from "../api-connections";
 import { skillCommand } from "./skills";
 import { scrub } from "../user-secrets";
+import { generateImages, generateVideo, pickSource, type MediaSource, type SavedMedia } from "../media";
 
 export interface ToolOutput {
   content: string;
@@ -544,4 +545,145 @@ export function secretTools(saved: string[]): ToolSpec[] {
       }),
     }),
   ];
+}
+
+/** The line a generate_image / generate_video result carries for each file, which the chat turns into a picture or player. */
+export const mediaLine = (m: SavedMedia) => `[media ${m.kind} ${m.id}]`;
+
+/**
+ * Photos the user attached in this chat, newest first (1 = the latest), plus earlier generated images by id: the
+ * inputs for editing a photo or animating it, as data: URLs.
+ */
+async function inputImages(userId: string, threadId: string, numbers: number[] = [], mediaIds: string[] = []): Promise<string[]> {
+  const out: string[] = [];
+  if (numbers.length) {
+    const rows = await db
+      .select({ native: schema.messages.native })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.threadId, threadId), eq(schema.messages.role, "user")))
+      .orderBy(desc(schema.messages.seq))
+      .limit(50);
+    const attached: string[] = [];
+    for (const r of rows) {
+      const content = (r.native as { content?: unknown }).content;
+      if (!Array.isArray(content)) continue;
+      for (const b of content as Array<{ type?: string; source?: { type?: string; media_type?: string; data?: string } }>) {
+        if (b.type === "image" && b.source?.type === "base64" && b.source.data) attached.push(`data:${b.source.media_type};base64,${b.source.data}`);
+      }
+    }
+    for (const n of numbers) {
+      const img = attached[n - 1];
+      if (!img) throw new Error(attached.length ? `There is no attached photo number ${n}: this chat has ${attached.length}.` : "No photo is attached in this chat: ask the user to attach one with +.");
+      out.push(img);
+    }
+  }
+  if (mediaIds.length) {
+    const rows = await db
+      .select()
+      .from(schema.media)
+      .where(and(eq(schema.media.userId, userId), inArray(schema.media.id, mediaIds), eq(schema.media.kind, "image")));
+    for (const id of mediaIds) {
+      const m = rows.find((r) => r.id === id);
+      if (!m) throw new Error(`No image ${id} from this account.`);
+      out.push(`data:${m.mimeType};base64,${m.bytes.toString("base64")}`);
+    }
+  }
+  return out;
+}
+
+/** generate_image and generate_video, through the user's connected APIs that offer those models. */
+export function mediaTools(userId: string, threadId: string, sources: MediaSource[]): ToolSpec[] {
+  const list = (kind: "image" | "video") =>
+    sources
+      .filter((s) => s[kind].length)
+      .map((s) => `${s.label}: ${s[kind].join(", ")}`)
+      .join("; ");
+  const images = list("image");
+  const videos = list("video");
+  const photoInputs = {
+    input_images: z
+      .array(z.number().int().min(1).max(50))
+      .max(4)
+      .optional()
+      .describe("Photos the user attached in this chat to start from: 1 = the most recent, 2 = the one before, and so on"),
+    media_ids: z.array(z.string().uuid()).max(4).optional().describe("Images made earlier in this chat (the id in their [media image <id>] line)"),
+  };
+  const specs: ToolSpec[] = [];
+  if (images) {
+    specs.push(
+      zodTool({
+        name: "generate_image",
+        description:
+          `Make an image from a prompt, or edit the user's photo (input_images) or an earlier image (media_ids), with an image model on the user's connected API. Models: ${images}. ` +
+          "The result appears in the chat. Write a detailed visual prompt (subject, setting, style, light, framing); for edits, say exactly what changes and what stays the same (face, pose, background). Paid per image.",
+        schema: z.object({
+          prompt: z.string().min(1).max(4000),
+          model: z.string().optional().describe("One of the models above; default: the first"),
+          aspect_ratio: z.string().optional().describe("e.g. 1:1, 9:16 (phone/reel), 16:9, 4:3, 3:4"),
+          n: z.number().int().min(1).max(4).optional().describe("How many variations (each is paid)"),
+          ...photoInputs,
+        }),
+        classify: (i) => ({ risk: "write", reason: `Makes ${i.n ?? 1} image${(i.n ?? 1) > 1 ? "s" : ""} with ${i.model ?? "the default image model"} (paid)` }),
+        run: async (i, ctx) => {
+          try {
+            const { source, model } = pickSource(sources, "image", i.model);
+            const inputs = await inputImages(userId, threadId, i.input_images, i.media_ids);
+            const saved = await generateImages(userId, threadId, source, { prompt: i.prompt, model, images: inputs, aspectRatio: i.aspect_ratio, n: i.n }, ctx.signal);
+            return { content: `Made ${saved.length} image${saved.length > 1 ? "s" : ""} with ${model} (${source.label}), shown to the user:\n${saved.map(mediaLine).join("\n")}` };
+          } catch (e) {
+            return { content: (e as Error).message, isError: true };
+          }
+        },
+      }),
+    );
+  }
+  if (videos) {
+    specs.push(
+      zodTool({
+        name: "generate_video",
+        description:
+          `Make a short video from a prompt, optionally starting from the user's photo (input_images) or an earlier image (media_ids) as the first frame, with a video model on the user's connected API. Models: ${videos}. ` +
+          "Takes from about a minute to several minutes; the video appears in the chat. Describe the motion, camera, mood and any speech or sound. " +
+          "Paid per second (Seedance and Veo cost far more than Grok Imagine): tell the user the model, length and resolution before calling.",
+        schema: z.object({
+          prompt: z.string().min(1).max(4000),
+          model: z.string().optional().describe("One of the models above; default: the first"),
+          duration: z.number().int().min(1).max(30).optional().describe("Seconds (Grok Imagine 1-15, default 6; Seedance 4-15)"),
+          aspect_ratio: z.string().optional().describe("e.g. 9:16 for a reel, 16:9, 1:1"),
+          resolution: z.enum(["480p", "720p", "1080p"]).optional(),
+          input_images: photoInputs.input_images.describe("One attached photo to use as the first frame: 1 = the most recent"),
+          media_ids: photoInputs.media_ids.describe("One earlier image (its id) to use as the first frame"),
+        }),
+        classify: (i) => ({
+          risk: "write",
+          reason: `Makes a ${i.duration ?? 6} s ${i.resolution ?? ""} video with ${i.model ?? "the default video model"} (paid per second)`.replace(/\s+/g, " "),
+        }),
+        run: async (i, ctx) => {
+          try {
+            const { source, model } = pickSource(sources, "video", i.model);
+            const [image] = await inputImages(userId, threadId, i.input_images?.slice(0, 1), i.media_ids?.slice(0, 1));
+            let last = "";
+            const saved = await generateVideo(
+              userId,
+              threadId,
+              source,
+              { prompt: i.prompt, model, image, duration: i.duration, aspectRatio: i.aspect_ratio, resolution: i.resolution },
+              {
+                signal: ctx.signal,
+                onProgress: (pct, status) => {
+                  const line = pct !== null ? `${status} ${pct}%` : status;
+                  if (line !== last) ctx.emit({ type: "command_output", toolCallId: ctx.toolCallId, stream: "stdout", data: `${line}\n` });
+                  last = line;
+                },
+              },
+            );
+            return { content: `Made a video with ${model} (${source.label}), shown to the user:\n${mediaLine(saved)}` };
+          } catch (e) {
+            return { content: (e as Error).message, isError: true };
+          }
+        },
+      }),
+    );
+  }
+  return specs;
 }

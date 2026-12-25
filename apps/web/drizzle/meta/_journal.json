@@ -50,6 +50,13 @@
       "when": 1798089276560,
       "tag": "0006_chat_model_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798176035871,
+      "tag": "0007_chat_media",
+      "breakpoints": true
     }
   ]
 }

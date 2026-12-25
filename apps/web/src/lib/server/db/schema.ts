@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -11,6 +12,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+
+/** Raw bytes (Postgres bytea). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -321,4 +325,24 @@ export const auditLog = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("audit_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** Images and videos the assistant made in chats (generate_image / generate_video), served by /api/media/:id. */
+export const media = pgTable(
+  "media",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => threads.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"image" | "video">().notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    bytes: bytea("bytes").notNull(),
+    model: text("model").notNull(),
+    prompt: text("prompt").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("media_user_idx").on(t.userId, t.createdAt)],
 );

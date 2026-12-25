@@ -55,6 +55,8 @@ export const TOOL_LABELS: Record<string, string> = {
   api_docs: "Read API docs",
   api_request: "API request",
   show_file: "Show file",
+  generate_image: "Make image",
+  generate_video: "Make video",
   request_secret: "Ask for a key",
 };
 
@@ -72,6 +74,12 @@ export function shownFile(call: { name: string; input: unknown; status: string }
   const i = (call.input ?? {}) as { path?: unknown; caption?: unknown };
   if (typeof i.path !== "string" || !i.path) return null;
   return { path: i.path, caption: typeof i.caption === "string" ? i.caption : "" };
+}
+
+/** The images and videos a generate_image / generate_video call made ([media <kind> <id>] lines in its result). */
+export function generatedMedia(call: { name: string; status: string; result: string | null }): Array<{ kind: "image" | "video"; id: string }> {
+  if ((call.name !== "generate_image" && call.name !== "generate_video") || call.status !== "succeeded" || !call.result) return [];
+  return [...call.result.matchAll(/\[media (image|video) ([0-9a-f-]{36})\]/g)].map((m) => ({ kind: m[1] as "image" | "video", id: m[2]! }));
 }
 
 export function toolTitle(name: string, input: unknown): string {
@@ -96,6 +104,9 @@ export function toolTitle(name: string, input: unknown): string {
       return `List ${s("path") || "."}`;
     case "show_file":
       return `Show ${s("path")}`;
+    case "generate_image":
+    case "generate_video":
+      return `${TOOL_LABELS[name]}${s("model") ? ` · ${s("model")}` : ""}: ${s("prompt").slice(0, 80)}`;
     case "request_secret":
       return `Ask for $${s("name")}`;
     case "use_skill":
