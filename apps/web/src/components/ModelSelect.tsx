@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
+import { isChatModel } from "@/lib/models";
 import { cx } from "./ui";
 
 export interface ProviderInfo {
@@ -99,7 +100,9 @@ export function ModelSelect({
       >
         {!selected && <option value="">{placeholder}</option>}
         {providers.map((p) => {
-          const models = p.models?.length ? (p.models.includes(p.model) ? p.models : [p.model, ...p.models]) : [p.model];
+          // Chat models only, but keep a non-chat model this chat already uses visible so the picker shows it.
+          const chat = (p.models ?? []).filter((m) => isChatModel(m) || (current?.id === p.id && m === currentModel));
+          const models = chat.length ? (chat.includes(p.model) ? chat : [p.model, ...chat]) : [p.model];
           // The default model first, then the rest A–Z.
           const sorted = [p.model, ...models.filter((m) => m !== p.model).sort((a, b) => a.localeCompare(b))];
           return (

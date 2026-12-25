@@ -28,8 +28,8 @@ const SCALEMAX = "https://api.scalemax.pro";
 
 /** Models best reached through the native Anthropic Messages protocol (full tool use, thinking, caching). */
 export const isClaudeModel = (id: string) => /^(claude|fable)-/i.test(id);
-/** Chat models only: image, video and embedding models can't drive the assistant. */
-export const isChatModel = (id: string) => !/(image|video|embedding|veo|seedance|nano-banana|muse-|tts|whisper|dall-e|moderation|codex-auto-review)/i.test(id);
+import { isChatModel } from "../models";
+export { isChatModel };
 
 /** Best default: newest Claude Opus, then Sonnet, then Fable, then a GPT, then whatever comes first. */
 export function pickModel(ids: string[]): string | null {
