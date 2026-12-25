@@ -22,6 +22,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # discernment-nudge (about using Claude itself). Plus the Python libraries the document skills' scripts import.
 ARG ANTHROPIC_SKILLS_REF=c82f95bc9d46711013adb11f692bcd915f559ce0
 COPY skills-index.sh /opt/relaydock/skills-index.sh
+# RelayDock's own skills (skills/<name>/SKILL.md): guides for self-hosted apps such as Chatwoot, Cal.com and OpenSEO.
+COPY skills/ /tmp/rd-skills/
 RUN set -e; mkdir -p /opt/skills /tmp/as && cd /tmp/as \
     && git init -q && git fetch -q --depth 1 https://github.com/anthropics/skills "$ANTHROPIC_SKILLS_REF" && git checkout -q FETCH_HEAD \
     && for n in algorithmic-art canvas-design claude-api docx frontend-design internal-comms mcp-builder pdf pptx \
@@ -29,6 +31,7 @@ RUN set -e; mkdir -p /opt/skills /tmp/as && cd /tmp/as \
          cp -r "skills/$n" /opt/skills/; done \
     && cp THIRD_PARTY_NOTICES.md /opt/skills/ANTHROPIC_THIRD_PARTY_NOTICES.md \
     && cd / && rm -rf /tmp/as \
+    && for d in /tmp/rd-skills/*/; do if [ -f "$d/SKILL.md" ]; then cp -r "$d" /opt/skills/; fi; done && rm -rf /tmp/rd-skills \
     && pip install --no-cache-dir --break-system-packages \
          pypdf pdfplumber reportlab python-docx python-pptx openpyxl pandas pillow \
     && sh /opt/relaydock/skills-index.sh /opt/skills > /opt/skills/INDEX.md \
