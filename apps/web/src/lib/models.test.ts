@@ -10,3 +10,19 @@ describe("isChatModel", () => {
       expect(isChatModel(m)).toBe(false);
   });
 });
+
+describe("media models", () => {
+  it("sorts image and video models", async () => {
+    const { isImageModel, isVideoModel } = await import("./models");
+    for (const m of ["grok-imagine-image", "grok-imagine-image-2.0", "seedream-5.5", "nano-banana-pro", "flux-3", "gpt-image-1", "ideogram-4.6"]) {
+      expect(isImageModel(m)).toBe(true);
+      expect(isVideoModel(m)).toBe(false);
+    }
+    for (const m of ["grok-imagine-video-1.5", "seedance-2.5", "seedance-2.0-mini", "kling-4.0", "veo-3.1", "gemini-omni-flash-1.2", "sora-2"]) {
+      expect(isVideoModel(m)).toBe(true);
+      expect(isImageModel(m)).toBe(false);
+    }
+    expect(isImageModel("gpt-5")).toBe(false);
+    expect(isVideoModel("claude-opus-4-1")).toBe(false);
+  });
+});
