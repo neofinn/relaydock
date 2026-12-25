@@ -1,3 +1,4 @@
+import { isChatModel } from "@/lib/models";
 import "server-only";
 import { secretEnv } from "../user-secrets";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -211,6 +212,16 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
     await moveThread(thread.id, thread, pc);
     thread = { ...thread, providerConfigId: pc.id, providerKind: pc.kind, model: null };
     emit({ type: "notice", text: `This chat's model was removed, so it continues with ${pc.label} · ${pc.model}.` });
+  }
+  if (thread.model && !isChatModel(thread.model)) {
+    // An image/video model was picked for this chat: it can't hold a conversation, so use the API's chat model.
+    const bad = thread.model;
+    await db.update(schema.threads).set({ model: null }).where(eq(schema.threads.id, thread.id));
+    thread = { ...thread, model: null };
+    emit({ type: "notice", text: `${bad} makes images or videos and can't chat, so this chat continues with ${pc.model}.` });
+  }
+  if (!isChatModel(pc.model)) {
+    throw new ApiError(400, `${pc.model} makes images or videos and can't chat. Pick a chat model at the top of the chat, then continue.`);
   }
   const kind = pc.kind as ProviderKind;
   const provider = makeProvider(kind, {

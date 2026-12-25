@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { db, schema } from "./db";
 import { getSecret } from "./secrets";
+import { isChatModel } from "../models";
 
 type ProviderRow = typeof schema.providerConfigs.$inferSelect;
 
@@ -24,7 +25,7 @@ export async function fetchModels(userId: string, p: ProviderRow): Promise<strin
       if (models.length >= 300) break;
     }
   }
-  return [...new Set(models)];
+  return [...new Set(models)].filter(isChatModel);
 }
 
 /** Fetch the model list and remember it on the provider. */
@@ -46,7 +47,7 @@ export async function modelsOf(userId: string, p: ProviderRow, opts: { refresh?:
       error = (e as Error).message;
     }
   }
-  return { models: withDefault(models, p.model), error };
+  return { models: withDefault(models.filter(isChatModel), p.model), error };
 }
 
 /** The list with the default model first if it is missing (an API may not list every model it serves). */
