@@ -87,14 +87,65 @@ function Chat({ onActivity }: { onActivity: () => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(false);
+
+  // The chat lives on the server: the team keeps working when you leave the page or the app, and the chat is read
+  // back from the server whenever you come back.
+  const sync = useCallback(async () => {
+    try {
+      const s = (await t("chat/state")) as { messages: Msg[]; working: boolean; unanswered: boolean };
+      setMsgs(s.messages);
+      setBusy(s.working);
+      setUnanswered(s.unanswered);
+      setErr(null);
+      if (wasBusy.current && !s.working) onActivity();
+      wasBusy.current = s.working;
+    } catch (er) {
+      setMsgs((m) => m ?? []);
+      setErr((er as Error).message);
+    }
+  }, [onActivity]);
 
   useEffect(() => {
-    t("history").then((h) => setMsgs(h as Msg[])).catch(() => setMsgs([]));
-  }, []);
+    void sync();
+    const onShow = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [sync]);
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => {
+      void sync();
+    }, 2500);
+    return () => {
+      clearInterval(id);
+    };
+  }, [busy, sync]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs, busy]);
+
+  async function post(q: string) {
+    setBusy(true);
+    wasBusy.current = true;
+    setUnanswered(false);
+    setErr(null);
+    try {
+      await t("chat/send", { method: "POST", body: { text: q } });
+    } catch (er) {
+      setErr((er as Error).message);
+    }
+    await sync();
+  }
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -102,15 +153,14 @@ function Chat({ onActivity }: { onActivity: () => void }) {
     if (!q || busy) return;
     setText("");
     setMsgs((m) => [...(m ?? []), { role: "user", text: q }]);
-    setBusy(true);
-    try {
-      const { reply } = (await t("chat", { body: { text: q } })) as { reply: string };
-      setMsgs((m) => [...(m ?? []), { role: "assistant", text: reply }]);
-    } catch (err) {
-      setMsgs((m) => [...(m ?? []), { role: "assistant", text: `⚠️ ${(err as Error).message}` }]);
-    } finally {
-      setBusy(false);
-      onActivity();
+    await post(q);
+  }
+
+  function retry() {
+    const last = msgs?.[msgs.length - 1];
+    if (last?.role === "user") {
+      setMsgs((m) => (m ?? []).slice(0, -1));
+      void post(last.text);
     }
   }
 
@@ -134,7 +184,16 @@ function Chat({ onActivity }: { onActivity: () => void }) {
               </div>
             ),
           )}
-          {busy && <p className="text-[14px] text-zinc-500">The team is working on it… this can take a minute or two.</p>}
+          {busy && (
+            <p className="text-[14px] text-zinc-500">The team is working on it… this can take a minute or two. You can leave this page: the answer will be here when you come back.</p>
+          )}
+          {unanswered && !busy && (
+            <p className="text-[14px] text-amber-300">
+              This message didn&apos;t get an answer (the team was interrupted).{" "}
+              <button onClick={retry} className="text-sky-400 underline">Send again</button>
+            </p>
+          )}
+          {err && <p className="text-[14px] text-amber-300">⚠️ {err}</p>}
           <div ref={end} />
         </div>
       </div>

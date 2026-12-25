@@ -103,3 +103,43 @@ def test_one_private_team_per_user(tmp_path):
     assert a.settings.relaydock_user == USER_A and b.settings.relaydock_user == USER_B
     assert a.settings.default_model == "relaydock"
     assert (tmp_path / "users" / USER_A / "salesbot.db").exists()
+
+
+def test_chat_keeps_working_when_the_owner_leaves(tmp_path):
+    """The message is saved at once; the reply lands in the chat even though nobody waits for it."""
+    import time
+
+    from salesbot.agents import Team
+    from salesbot.llm import LLMGateway
+    from salesbot.store import Store
+    from salesbot.webapp import create_app
+
+    from .conftest import FakeProvider
+
+    settings = Settings(default_model="fake:test", data_dir=str(tmp_path), auto_refine=False)
+    gateway = LLMGateway(settings)
+    fake = FakeProvider()
+    gateway.register(fake)
+    fake.script("the Manager", ("First answer.", []), ("I remember: you asked about bakeries.", []))
+    team = Team(settings, Store(str(tmp_path / "t.db")), gateway)
+    with TestClient(create_app(team)) as client:
+        assert client.post("/api/chat/send", json={"text": "find bakeries"}).json()["working"] is True
+        # The owner's message is in the chat straight away, before the answer.
+        assert client.get("/api/chat/state").json()["messages"][0] == {"role": "user", "text": "find bakeries"}
+        for _ in range(50):
+            state = client.get("/api/chat/state").json()
+            if not state["working"]:
+                break
+            time.sleep(0.05)
+        assert [m["text"] for m in state["messages"]] == ["find bakeries", "First answer."]
+        assert state["unanswered"] is False
+        client.post("/api/chat/send", json={"text": "what did I ask?"})
+        for _ in range(50):
+            state = client.get("/api/chat/state").json()
+            if not state["working"]:
+                break
+            time.sleep(0.05)
+        assert state["messages"][-1]["text"] == "I remember: you asked about bakeries."
+    # The Manager saw the earlier turns once each, and the new message once (not duplicated).
+    second = fake.calls[-1][1]
+    assert [m.text for m in second] == ["find bakeries", "First answer.", "what did I ask?"]

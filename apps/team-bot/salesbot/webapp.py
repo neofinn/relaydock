@@ -196,6 +196,49 @@ def create_app(team: Team) -> FastAPI:
             reply = f"Something went wrong: {type(exc).__name__}: {exc}"
         return {"reply": reply}
 
+    # Chat as a background job: the message is saved at once and the team keeps working when the owner leaves
+    # the page or the app; the page reads the chat back (and whether the team is still working) when it returns.
+    runs: dict[str, asyncio.Task] = {}
+
+    def working() -> bool:
+        task = runs.get(CHAT_ID)
+        return task is not None and not task.done()
+
+    async def answer(text: str) -> None:
+        try:
+            reply = await run_command(team, CHAT_ID, text)
+            if reply is None:
+                await team.handle(CHAT_ID, text, user_saved=True)
+                return
+        except Exception as exc:
+            log.exception("chat failed")
+            reply = f"Something went wrong: {type(exc).__name__}: {exc}"
+        await team.store.add_chat(CHAT_ID, "assistant", reply)
+
+    @app.post("/api/chat/send", dependencies=api)
+    async def chat_send(body: ChatIn) -> dict[str, Any]:
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Empty message")
+        if working():
+            raise HTTPException(status_code=409, detail="The team is still working on your last message.")
+        last = await team.store.recent_chat(CHAT_ID, 1)
+        if last != [("user", text)]:  # "Send again" after an interruption: the message is already saved
+            await team.store.add_chat(CHAT_ID, "user", text)
+        runs[CHAT_ID] = asyncio.create_task(answer(text))
+        return {"ok": True, "working": True}
+
+    @app.get("/api/chat/state", dependencies=api)
+    async def chat_state() -> dict[str, Any]:
+        rows = await team.store.recent_chat(CHAT_ID, limit=100)
+        busy = working()
+        return {
+            "messages": [{"role": r, "text": t} for r, t in rows],
+            "working": busy,
+            # The last message never got an answer (e.g. the server restarted while the team was working).
+            "unanswered": not busy and bool(rows) and rows[-1][0] == "user",
+        }
+
     @app.get("/api/team", dependencies=api)
     async def roster() -> list[dict[str, Any]]:
         return [
