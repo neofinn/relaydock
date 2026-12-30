@@ -87,13 +87,15 @@ async def deliver(settings: Any, payload: dict[str, Any]) -> str:
     result = await run_tool(settings, payload["tool"], payload.get("input") or {}, approved=True)
     if result.get("is_error"):
         raise ToolError(str(result.get("content", ""))[:500])
-    return str(result.get("content", "Done."))[:2000]
+    # Skills and web pages are long; the bots need the whole playbook to follow it.
+    return str(result.get("content", "Done."))[:30000]
 
 
 RELAYDOCK_CONNECTIONS = Tool(
     "relaydock_connections",
-    "List what the owner connected in RelayDock (their APIs, MCP connectors and GitHub) as tools you can use "
-    "with relaydock_use, with each tool's input schema.",
+    "List what RelayDock offers as tools you can use with relaydock_use, with each tool's input schema: the owner's "
+    "APIs, MCP connectors and GitHub, the skills library (use_skill), memory notes (remember/forget), reading web "
+    "pages (read_webpage), and making images and videos (generate_image/generate_video).",
     schema({"query": string("Optional words to filter by, e.g. 'dns' or 'github issues'")}),
     _connections,
 )

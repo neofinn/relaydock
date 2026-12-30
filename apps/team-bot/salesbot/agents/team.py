@@ -39,6 +39,7 @@ RECENT_MESSAGES = 20
 MEMORY_BATCH = 6
 MEMORY_MAX_CHARS = 4000
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+TEAM_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{1,31}$")
 SHORT_REPLY_RE = re.compile(r"^(yes|yeah|yep|ok|okay|no|nope|thanks|thank you|go|go ahead|do it|sure|haan|ha|nahi|stop|cancel)[.! ]*$", re.I)
 
 
@@ -63,9 +64,14 @@ lead generation, reporting and admin. The owner talks to you in chat. Your job:
 - Retire bots the owner no longer needs with fire_bot.
 - Ask the app developers (ask_app_dev, platform android or ios) to create or update the team's phone
   apps, e.g. a separate app for each of the owner's businesses.
-- The owner's RelayDock connections (their APIs, MCP connectors and GitHub) are available with
-  relaydock_connections and relaydock_use when connected; give hired bots those tools when their job needs them.
-  Changes made through them wait for the owner's approval.
+- Everything RelayDock has is available with relaydock_connections and relaydock_use when connected: the
+  owner's APIs, MCP connectors and GitHub, the skills library (use_skill: tested playbooks for documents,
+  design, video, marketing and more; load the matching one before that kind of work), the owner's memory
+  notes (remember/forget), reading web pages (read_webpage), and making images and videos
+  (generate_image/generate_video). Give hired bots those tools when their job needs them. Changes and paid
+  work wait for the owner's approval.
+- Teams: list_teams shows the built-in teams and the ones the owner made. When the owner asks for a new
+  team, use add_team, then assign_to_team for each bot (a bot can be on several teams).
 - Ask the CTO (ask_cto) about anything technical: which AI models are working or rate-limited, model
   choice and cost, connections and integrations, or when a bot fails for a technical reason.
 - Ask the Scribe (ask_scribe) to write things down: minutes of the day's work, decision logs, summaries,
@@ -311,6 +317,25 @@ class Team:
                     lambda args, ctx: self.scout().run(args["request"]),
                 ),
                 Tool("list_team", "List the bots currently on the team.", schema({}), self._tool_list_team),
+                Tool("list_teams", "List the teams (built-in and the ones the owner made) and which bots are on each.", schema({}), self._tool_list_teams),
+                Tool(
+                    "add_team",
+                    "Create a new team the owner asked for (e.g. Sales, Support). Bots can then be put on it.",
+                    schema({"name": string("Team name, 2-32 letters, digits, spaces, _ or -"), "description": string("Optional one-line purpose")}, ["name"]),
+                    self._tool_add_team,
+                ),
+                Tool(
+                    "assign_to_team",
+                    "Put a bot (core staff or a hired bot) on a team the owner made. A bot can be on several teams.",
+                    schema({"team": string("Team name"), "bot_name": string("Bot name")}, ["team", "bot_name"]),
+                    self._tool_assign_to_team,
+                ),
+                Tool(
+                    "remove_from_team",
+                    "Take a bot off a team the owner made.",
+                    schema({"team": string("Team name"), "bot_name": string("Bot name")}, ["team", "bot_name"]),
+                    self._tool_remove_from_team,
+                ),
                 Tool(
                     "delegate_task",
                     "Assign a task to a bot on the team and get its result.",
@@ -665,8 +690,74 @@ class Team:
         if bot_name in STAFF:
             return f"{bot_name} is core staff and can't be fired."
         if await self.store.retire_agent(bot_name):
+            await self.store.remove_from_all_teams(bot_name)
             return f"{bot_name} has been retired."
         return f"No active bot named {bot_name!r}."
+
+    # --- teams ---------------------------------------------------------------
+
+    async def _bot_exists(self, name: str) -> bool:
+        return name in STAFF or await self.store.get_agent(name) is not None
+
+    async def teams(self) -> list[dict[str, Any]]:
+        """Built-in teams (fixed) first, then the owner's own teams, each with members that are still on staff."""
+        out: list[dict[str, Any]] = [
+            {"name": name, "description": "", "members": list(members), "builtin": True} for name, members in TEAMS.items()
+        ]
+        hired = {b.name for b in await self.store.list_agents()}
+        for t in await self.store.list_teams():
+            members = [m for m in t["members"] if m in STAFF or m in hired]
+            out.append({"name": t["name"], "description": t["description"], "members": members, "builtin": False})
+        return out
+
+    async def add_team(self, name: str, description: str = "") -> str:
+        name = re.sub(r"\s+", " ", name).strip()
+        if not TEAM_NAME_RE.match(name):
+            return "A team name needs 2-32 characters: letters, digits, spaces, _ or -, starting with a letter."
+        if any(name.lower() == t.lower() for t in TEAMS) or await self.store.get_team(name):
+            return f"There's already a team called {name}."
+        await self.store.add_team(name, description.strip()[:200])
+        return f"Team {name} created. Put bots on it with assign_to_team or in the Bots tab."
+
+    async def _own_team(self, team: str) -> dict | str:
+        if any(team.strip().lower() == t.lower() for t in TEAMS):
+            return f"{team} is a built-in team and can't be changed; make your own team instead."
+        t = await self.store.get_team(team.strip())
+        return t if t else f"No team called {team!r}."
+
+    async def delete_team(self, name: str) -> str:
+        t = await self._own_team(name)
+        if isinstance(t, str):
+            return t
+        await self.store.delete_team(t["name"])
+        return f"Team {t['name']} deleted. Its bots are still on staff."
+
+    async def add_to_team(self, team: str, bot_name: str) -> str:
+        t = await self._own_team(team)
+        if isinstance(t, str):
+            return t
+        bot_name = bot_name.strip()
+        if not await self._bot_exists(bot_name):
+            return f"No bot called {bot_name!r} on staff."
+        if not await self.store.add_team_member(t["name"], bot_name):
+            return f"{bot_name} is already on the {t['name']} team."
+        return f"{bot_name} is now on the {t['name']} team."
+
+    async def remove_from_team(self, team: str, bot_name: str) -> str:
+        t = await self._own_team(team)
+        if isinstance(t, str):
+            return t
+        if not await self.store.remove_team_member(t["name"], bot_name.strip()):
+            return f"{bot_name} isn't on the {t['name']} team."
+        return f"{bot_name} is off the {t['name']} team."
+
+    async def teams_summary(self) -> str:
+        lines = []
+        for t in await self.teams():
+            tag = " (built-in)" if t["builtin"] else ""
+            desc = f" — {t['description']}" if t["description"] else ""
+            lines.append(f"- {t['name']}{tag}{desc}: {', '.join(t['members']) or 'no bots yet'}")
+        return "\n".join(lines)
 
     async def validate(self, spec: AgentSpec) -> list[str]:
         problems = []
@@ -721,6 +812,18 @@ class Team:
         return "\n\n".join(lines)
 
     # --- manager tool handlers ---------------------------------------------
+
+    async def _tool_list_teams(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.teams_summary()
+
+    async def _tool_add_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.add_team(args["name"], args.get("description", ""))
+
+    async def _tool_assign_to_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.add_to_team(args["team"], args["bot_name"])
+
+    async def _tool_remove_from_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.remove_from_team(args["team"], args["bot_name"])
 
     async def _tool_list_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
         bots = await self.roster()
