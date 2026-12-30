@@ -325,7 +325,7 @@ function Bots() {
   );
 }
 
-const CORE_STAFF = ["manager", "cto", "recruiter", "hr", "android_dev", "ios_dev", "scribe", "video_producer", "maintenance", "git_hunter", "scout"];
+const CORE_STAFF = ["manager", "cto", "recruiter", "hr", "android_dev", "ios_dev", "scribe", "video_producer", "maintenance", "git_hunter", "scout", "market_analyst", "risk_manager", "paper_trader"];
 
 /** Teams: the built-in ones, and the owner's own, with Add team and putting bots on or off a team. */
 function Teams({ bots }: { bots: Bot[] }) {

@@ -52,7 +52,7 @@ export interface McpServer {
   name: string;
   url: string;
   auth: "none" | "oauth" | "token";
-  category: "Code & dev" | "Docs & search" | "Work & notes" | "Cloud & data" | "Business" | "Design";
+  category: "Code & dev" | "Docs & search" | "Work & notes" | "Cloud & data" | "Business" | "Markets & trading" | "Design";
   blurb: string;
   /** For auth "token": what to paste and where to get it. */
   tokenHelp?: string;
@@ -108,13 +108,16 @@ export const MCP_SERVERS: McpServer[] = [
   { id: "square", name: "Square", url: "https://mcp.squareup.com/sse", auth: "oauth", category: "Business", blurb: "Payments, catalog, orders" },
   { id: "plaid", name: "Plaid", url: "https://mcp.plaid.com/mcp", auth: "oauth", category: "Business", blurb: "Plaid integration insights" },
   // Design
+  { id: "nse-live", name: "NSE India: live market", url: "https://mcp.nseindia.in/cmmkt/mcp", auth: "none", category: "Markets & trading", blurb: "Official NSE: live quotes, indices, gainers and losers, market wrap" },
+  { id: "nse-history", name: "NSE India: history (Bhavcopy)", url: "https://mcp.nseindia.in/bhavcopy/cm/mcp", auth: "none", category: "Markets & trading", blurb: "Official NSE: 5 years of daily prices, breadth, movers, index valuation" },
+
   { id: "figma", name: "Figma", url: "https://mcp.figma.com/mcp", auth: "oauth", category: "Design", blurb: "Designs, components, variables" },
   { id: "canva", name: "Canva", url: "https://mcp.canva.com/mcp", auth: "oauth", category: "Design", blurb: "Designs and brand assets" },
   { id: "webflow", name: "Webflow", url: "https://mcp.webflow.com/mcp", auth: "oauth", category: "Design", blurb: "Sites, CMS, pages" },
   { id: "wix", name: "Wix", url: "https://mcp.wix.com/mcp", auth: "oauth", category: "Design", blurb: "Sites, stores, bookings" },
 ];
 
-export const MCP_CATEGORIES = ["Code & dev", "Docs & search", "Work & notes", "Cloud & data", "Business", "Design"] as const;
+export const MCP_CATEGORIES = ["Code & dev", "Docs & search", "Work & notes", "Cloud & data", "Business", "Markets & trading", "Design"] as const;
 
 export function llmServiceForKey(key: string): LlmService | undefined {
   return LLM_SERVICES.find((s) => s.keyPrefixes?.some((p) => key.startsWith(p)));
