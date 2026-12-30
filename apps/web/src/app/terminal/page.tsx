@@ -38,7 +38,8 @@ function TerminalInner() {
   useEffect(() => {
     setEntries([]);
     setErr(null);
-    setCwd(target?.kind === "server" ? "/opt/relaydock/deploy/hostinger" : target ? "." : null);
+    // Servers start in root's home (the gateway's default); a folder that doesn't exist there falls back to /.
+    setCwd(target?.kind === "server" ? "/root" : target ? "." : null);
     abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

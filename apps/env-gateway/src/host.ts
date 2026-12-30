@@ -6,12 +6,18 @@ import { HttpError } from "./docker.js";
 
 export const HOST_EXEC_LABEL = "dev.relaydock.hostexec";
 
+/**
+ * Runs on the host, in RD_CWD. When that folder doesn't exist there (a remembered or default folder from another
+ * install), it says so and runs in / instead of failing every command.
+ */
+export const IN_CWD = 'cd "$RD_CWD" 2>/dev/null || { echo "[relaydock] $RD_CWD doesn\'t exist on this server; running in /" >&2; cd /; }; eval "$RD_CMD"';
+
 /** Runs inside the helper: enter the host's namespaces, or chroot into its filesystem when that isn't allowed. */
-const HOST_SHELL = [
+export const HOST_SHELL = [
   'if nsenter -t 1 -m -u -i -n -p -- true 2>/dev/null; then',
-  '  exec nsenter -t 1 -m -u -i -n -p --wd="$RD_CWD" -- /bin/sh -c "$RD_CMD"',
+  `  exec nsenter -t 1 -m -u -i -n -p --wd=/ -- /bin/sh -c '${IN_CWD.replace(/'/g, "'\\''")}'`,
   "else",
-  '  exec chroot /host /bin/sh -c \'cd "$RD_CWD" 2>/dev/null || cd /; eval "$RD_CMD"\'',
+  `  exec chroot /host /bin/sh -c '${IN_CWD.replace(/'/g, "'\\''")}'`,
   "fi",
 ].join("\n");
 
