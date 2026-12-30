@@ -16,6 +16,8 @@ import { abortRun, publish, setAbort } from "./bus";
 import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
+import { browserTools } from "./browser";
+import { lazyUserEnvironment } from "../user-env";
 import { autoApproveWrites } from "./auto-approve";
 import { apiTools, environmentTools, mediaTools, memoryTools, webpageTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
@@ -297,6 +299,12 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
   specs.push(...memoryTools(thread.userId));
   const web: "search" | "read" = kind === "anthropic" && webToolsAvailable(pc.baseUrl) ? "search" : "read";
   specs.push(...webpageTools()); // the Claude provider swaps it for Anthropic's web fetch where that works
+  if (thread.kind !== "technician") {
+    // In a project chat the browser runs in that project's environment; elsewhere in the user's studio or latest one.
+    const browserEnv = lazyUserEnvironment(thread.userId, project?.gatewayId ? project.id : null);
+    const browser = browserTools(browserEnv, { userId: thread.userId, threadId: thread.id, session: `rd-${thread.id.slice(0, 8)}` });
+    specs.push(...(project?.autoApprove ? autoApproveWrites(browser) : browser));
+  }
   if (thread.kind !== "technician") specs.push(...mediaTools(thread.userId, thread.id, await mediaSources(thread.userId).catch(() => [])));
   if (ghToken) specs.push(...githubTools(ghToken));
   const apis = await listApiConnections(thread.userId, true);

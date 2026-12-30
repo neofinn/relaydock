@@ -126,6 +126,11 @@ export interface SavedMedia {
   size: number;
 }
 
+/** Store an image or video for the user (shown in the chat with a [media …] line). */
+export async function saveMedia(userId: string, threadId: string | null, kind: "image" | "video", bytes: Buffer, mimeType: string, model: string, prompt: string) {
+  return save(userId, threadId, kind, bytes, mimeType, model, prompt);
+}
+
 async function save(userId: string, threadId: string | null, kind: "image" | "video", bytes: Buffer, mimeType: string, model: string, prompt: string) {
   const [row] = await db
     .insert(schema.media)
