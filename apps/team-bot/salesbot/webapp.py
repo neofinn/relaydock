@@ -17,7 +17,7 @@ from importlib import resources
 from typing import Any
 
 import httpx
-from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
@@ -53,6 +53,8 @@ autofocus required><button>Sign in</button></form></body></html>"""
 
 class ChatIn(BaseModel):
     text: str
+    # A deployed team's own chat; empty for the main team chat.
+    team: str = Field(default="", max_length=64)
 
 
 class TeamIn(BaseModel):
@@ -62,6 +64,11 @@ class TeamIn(BaseModel):
 
 class TeamNameIn(BaseModel):
     name: str = Field(max_length=64)
+
+
+class DeployIn(BaseModel):
+    name: str = Field(max_length=64)
+    deployed: bool = True
 
 
 class TeamMemberIn(BaseModel):
@@ -181,6 +188,15 @@ def create_app(team: Team) -> FastAPI:
 
     api = [Depends(require_auth)]
 
+    async def chat_for(team_name: str) -> tuple[str, dict[str, Any] | None]:
+        """The chat id and team focus for a message: the main chat, or a deployed team's own chat."""
+        if not team_name.strip():
+            return CHAT_ID, None
+        t = await team.find_team(team_name)
+        if not t or not t["deployed"]:
+            raise HTTPException(status_code=404, detail=f"No deployed team called {team_name!r}.")
+        return f"{CHAT_ID}:team:{t['name'].lower()}", t
+
     @app.get("/api/history", dependencies=api)
     async def history() -> list[dict[str, str]]:
         return [{"role": r, "text": t} for r, t in await team.store.recent_chat(CHAT_ID, limit=100)]
@@ -191,7 +207,8 @@ def create_app(team: Team) -> FastAPI:
         if not text:
             raise HTTPException(status_code=400, detail="Empty message")
         try:
-            return {"prompt": await team.refine(text, CHAT_ID)}
+            chat_id, _ = await chat_for(body.team)
+            return {"prompt": await team.refine(text, chat_id)}
         except Exception as exc:  # the owner can always send the original
             log.exception("refine failed")
             raise HTTPException(status_code=502, detail=f"Couldn't refine: {exc}") from exc
@@ -214,38 +231,40 @@ def create_app(team: Team) -> FastAPI:
     # the page or the app; the page reads the chat back (and whether the team is still working) when it returns.
     runs: dict[str, asyncio.Task] = {}
 
-    def working() -> bool:
-        task = runs.get(CHAT_ID)
+    def working(chat_id: str = CHAT_ID) -> bool:
+        task = runs.get(chat_id)
         return task is not None and not task.done()
 
-    async def answer(text: str) -> None:
+    async def answer(text: str, chat_id: str = CHAT_ID, focus: dict[str, Any] | None = None) -> None:
         try:
-            reply = await run_command(team, CHAT_ID, text)
+            reply = await run_command(team, chat_id, text)
             if reply is None:
-                await team.handle(CHAT_ID, text, user_saved=True)
+                await team.handle(chat_id, text, user_saved=True, focus=focus)
                 return
         except Exception as exc:
             log.exception("chat failed")
             reply = f"Something went wrong: {type(exc).__name__}: {exc}"
-        await team.store.add_chat(CHAT_ID, "assistant", reply)
+        await team.store.add_chat(chat_id, "assistant", reply)
 
     @app.post("/api/chat/send", dependencies=api)
     async def chat_send(body: ChatIn) -> dict[str, Any]:
         text = body.text.strip()
         if not text:
             raise HTTPException(status_code=400, detail="Empty message")
-        if working():
+        chat_id, focus = await chat_for(body.team)
+        if working(chat_id):
             raise HTTPException(status_code=409, detail="The team is still working on your last message.")
-        last = await team.store.recent_chat(CHAT_ID, 1)
+        last = await team.store.recent_chat(chat_id, 1)
         if last != [("user", text)]:  # "Send again" after an interruption: the message is already saved
-            await team.store.add_chat(CHAT_ID, "user", text)
-        runs[CHAT_ID] = asyncio.create_task(answer(text))
+            await team.store.add_chat(chat_id, "user", text)
+        runs[chat_id] = asyncio.create_task(answer(text, chat_id, focus))
         return {"ok": True, "working": True}
 
     @app.get("/api/chat/state", dependencies=api)
-    async def chat_state() -> dict[str, Any]:
-        rows = await team.store.recent_chat(CHAT_ID, limit=100)
-        busy = working()
+    async def chat_state(team_name: str = Query(default="", alias="team", max_length=64)) -> dict[str, Any]:
+        chat_id, _ = await chat_for(team_name)
+        rows = await team.store.recent_chat(chat_id, limit=100)
+        busy = working(chat_id)
         return {
             "messages": [{"role": r, "text": t} for r, t in rows],
             "working": busy,
@@ -271,6 +290,10 @@ def create_app(team: Team) -> FastAPI:
     @app.post("/api/teams/delete", dependencies=api)
     async def delete_team(body: TeamNameIn) -> dict[str, str]:
         return {"result": await team.delete_team(body.name)}
+
+    @app.post("/api/teams/deploy", dependencies=api)
+    async def deploy_team(body: DeployIn) -> dict[str, str]:
+        return {"result": await team.deploy_team(body.name, body.deployed)}
 
     @app.post("/api/teams/members", dependencies=api)
     async def add_member(body: TeamMemberIn) -> dict[str, str]:
