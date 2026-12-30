@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anthropicToolId, displayMessage, formatOf, historyFor, withoutThinking } from "./history";
+import { anthropicToolId, displayMessage, formatOf, historyFor, leanHistory, withoutThinking } from "./history";
 
 // A chat that ran on an Anthropic model: text, thinking, a tool call and its result, then a reply.
 const anthropicChat = [
@@ -141,5 +141,50 @@ describe("attached photos", () => {
 
   it("show in the chat as data URLs", () => {
     expect(displayMessage(photo)).toMatchObject({ role: "user", text: "What is this?", images: ["data:image/jpeg;base64,QUJD"] });
+  });
+});
+
+describe("leanHistory", () => {
+  const big = "x".repeat(5000);
+  const turn = (i: number) => [
+    { role: "user", content: [{ type: "text", text: `request ${i}` }] },
+    { role: "assistant", content: [{ type: "thinking", thinking: "hmm", signature: "s" }, { type: "tool_use", id: `t${i}`, name: "server_run_command", input: { command: "ls" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: `t${i}`, content: big }] },
+    { role: "assistant", content: [{ type: "text", text: `done ${i}` }] },
+  ];
+  const chat = (n: number) => Array.from({ length: n }, (_, i) => turn(i + 1)).flat();
+
+  it("keeps the current request untouched and shortens earlier ones", () => {
+    const out = leanHistory(chat(3)) as Array<{ role: string; content: Array<Record<string, unknown>> }>;
+    expect(out).toHaveLength(12);
+    const oldResult = out[2]!.content[0]!.content as string;
+    expect(oldResult.length).toBeLessThan(1700);
+    expect(oldResult).toContain("characters cut");
+    expect(out[1]!.content.some((b) => b.type === "thinking")).toBe(false);
+    expect(out[8]).toEqual(chat(3)[8]);
+    expect(out[10]).toEqual(chat(3)[10]);
+    expect(out[9]!.content[0]!.type).toBe("thinking");
+  });
+
+  it("drops old requests in blocks, always starting at a user message", () => {
+    expect((leanHistory(chat(12)) as unknown[]).length).toBe(48);
+    const at13 = leanHistory(chat(13)) as Array<{ content: Array<{ text?: string }> }>;
+    expect(at13[0]!.content[0]!.text).toBe("request 7");
+    const at18 = leanHistory(chat(18)) as Array<{ content: Array<{ text?: string }> }>;
+    expect(at18[0]!.content[0]!.text).toBe("request 7");
+    const at19 = leanHistory(chat(19)) as Array<{ content: Array<{ text?: string }> }>;
+    expect(at19[0]!.content[0]!.text).toBe("request 13");
+  });
+
+  it("shortens OpenAI-style tool messages", () => {
+    const oa = [
+      { role: "user", content: "a" },
+      { role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "x", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "c", content: big },
+      { role: "user", content: "b" },
+    ];
+    const out = leanHistory(oa) as Array<{ content: string }>;
+    expect(out[2]!.content.length).toBeLessThan(1700);
+    expect(out[3]).toEqual(oa[3]);
   });
 });

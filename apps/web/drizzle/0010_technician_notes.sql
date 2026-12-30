@@ -1,0 +1,1 @@
+ALTER TABLE "gateways" ADD COLUMN "technician_notes" text DEFAULT '' NOT NULL;

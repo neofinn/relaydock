@@ -407,8 +407,11 @@ export function serverTools(gateway: GatewayClient, mode: "ask" | "auto", server
         timeout_sec: z.number().int().min(1).max(3600).default(120),
       }),
       classify: (i) => classify(i.command),
-      run: (i, ctx) =>
-        streamCommand({ projectId: null }, ctx, i.command, gateway.hostExec({ command: i.command, cwd: i.cwd, timeoutSec: i.timeout_sec }, ctx.signal)),
+      run: async (i, ctx) => {
+        const r = await streamCommand({ projectId: null }, ctx, i.command, gateway.hostExec({ command: i.command, cwd: i.cwd, timeoutSec: i.timeout_sec }, ctx.signal));
+        // The user sees the full output as it streams; the model gets a shorter head and tail (it can grep for more).
+        return { ...r, content: clip(r.content, 12_000) };
+      },
     }),
     zodTool({
       name: "server_read_file",

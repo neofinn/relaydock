@@ -71,6 +71,13 @@
       "when": 1798596853081,
       "tag": "0009_queued_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798597429038,
+      "tag": "0010_technician_notes",
+      "breakpoints": true
     }
   ]
 }

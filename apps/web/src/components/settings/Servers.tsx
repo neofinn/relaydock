@@ -5,6 +5,7 @@ import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { AppUpdate } from "@/components/AppUpdate";
 import { ItemRow, RowList, SectionHead, selectCls, smallBtn } from "./Row";
+import { NOTES_LIMIT } from "@/lib/technician";
 
 interface Gateway { id: string; label: string; url: string; technicianMode: "off" | "ask" | "auto"; shared: boolean }
 
@@ -75,6 +76,7 @@ export function Servers() {
                     <option value="off">Off (no server commands)</option>
                   </select>
                 </Field>
+                {g.technicianMode !== "off" && <TechnicianNotes gatewayId={g.id} />}
                 {g.technicianMode !== "off" && <AppUpdate gatewayId={g.id} />}
                 {msg[g.id] && <p className="text-[12px] text-zinc-400">{msg[g.id]}</p>}
                 <div className="flex gap-2">
@@ -93,5 +95,62 @@ export function Servers() {
       )}
       {gateways?.length === 0 && !adding && <p className="px-1 text-[13px] text-zinc-500">Connect the Environment Gateway on your VPS to run projects there.</p>}
     </section>
+  );
+}
+
+/** The technician's own notebook for this server: it keeps it up to date itself; the owner can read and correct it. */
+function TechnicianNotes({ gatewayId }: { gatewayId: string }) {
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState<string | null>(null);
+  const [saved, setSaved] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || notes !== null) return;
+    api<{ notes: string }>(`/api/gateways/${gatewayId}`)
+      .then((r) => {
+        setNotes(r.notes);
+        setSaved(r.notes);
+      })
+      .catch((e) => setStatus((e as Error).message));
+  }, [open, notes, gatewayId]);
+  if (!open)
+    return (
+      <Button variant="subtle" className={smallBtn} onClick={() => setOpen(true)}>
+        Technician notebook
+      </Button>
+    );
+  return (
+    <Field label="Technician notebook" hint="What the technician remembers about this server, read at the start of every job so it doesn't rediscover it. It keeps this up to date; you can correct it.">
+      <textarea
+        aria-label="Technician notebook"
+        value={notes ?? ""}
+        disabled={notes === null}
+        maxLength={NOTES_LIMIT}
+        onChange={(e) => setNotes(e.target.value)}
+        rows={8}
+        placeholder="Empty: the technician fills it in after its next job."
+        className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-[12px] leading-snug focus:border-sky-500 focus:outline-none"
+      />
+      <div className="mt-1 flex items-center gap-2">
+        <Button
+          variant="subtle"
+          className={smallBtn}
+          disabled={notes === null || notes === saved}
+          onClick={async () => {
+            try {
+              await api(`/api/gateways/${gatewayId}`, { method: "PATCH", body: { technicianNotes: notes ?? "" } });
+              setSaved(notes ?? "");
+              setStatus("Saved");
+            } catch (e) {
+              setStatus((e as Error).message);
+            }
+          }}
+        >
+          Save
+        </Button>
+        <span className="text-[11px] text-zinc-500">{(notes ?? "").length}/{NOTES_LIMIT}</span>
+        {status && <span className="text-[12px] text-zinc-400">{status}</span>}
+      </div>
+    </Field>
   );
 }

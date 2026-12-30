@@ -126,6 +126,8 @@ export const gateways = pgTable("gateways", {
    * for approval) or "auto" (every command runs except destructive ones, which still wait for approval).
    */
   technicianMode: text("technician_mode").$type<"off" | "ask" | "auto">().notNull().default("ask"),
+    /** The technician's own notebook for this server (layout, how to deploy, fixes that worked), in every run. */
+    technicianNotes: text("technician_notes").notNull().default(""),
   /**
    * An invited member's access to the owner's own server (the deployment gateway): projects only, with resource
    * limits. Never host commands, the technician, the server terminal or updates.
