@@ -346,3 +346,17 @@ export const media = pgTable(
   },
   (t) => [index("media_user_idx").on(t.userId, t.createdAt)],
 );
+
+/** Things the assistant remembers about a user across all chats (the remember / forget tools, Settings → Memory). */
+export const memories = pgTable(
+  "memories",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("memories_user_idx").on(t.userId, t.createdAt)],
+);

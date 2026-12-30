@@ -9,6 +9,7 @@ interface Summary {
   apis: string;
   connectors: string;
   secrets: string;
+  memory: string;
   github: string;
   servers: string;
 }
@@ -23,6 +24,7 @@ const ICONS = {
   models: icon(<><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3" /></>, "bg-violet-500"),
   apis: icon(<path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14" />, "bg-sky-500"),
   connectors: icon(<><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0z" /><path d="M12 16v5" /></>, "bg-emerald-500"),
+  memory: icon(<><path d="M12 3a6 6 0 00-6 6c0 2.2 1.2 3.6 2.4 4.8.8.8 1.1 1.6 1.1 2.7V18h5v-1.5c0-1.1.3-1.9 1.1-2.7C16.8 12.6 18 11.2 18 9a6 6 0 00-6-6z" /><path d="M10 21h4" /></>, "bg-pink-500"),
   secrets: icon(<><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></>, "bg-amber-500"),
   github: icon(<path d="M9 19c-4 1.5-4-2-6-2.5M15 22v-3.5a3 3 0 00-1-2.5c3 0 6-2 6-5.5a4.5 4.5 0 00-1.2-3.2 4 4 0 00-.1-3.2s-1-.3-3.3 1.2a11 11 0 00-6 0C7.1 2.8 6.1 3.1 6.1 3.1a4 4 0 00-.1 3.2A4.5 4.5 0 004.8 9.5c0 3.5 3 5.5 6 5.5a3 3 0 00-1 2.5V22" />, "bg-zinc-600"),
   servers: icon(<><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></>, "bg-orange-500"),
@@ -69,6 +71,7 @@ export default function Settings() {
     api<{ connectors: Array<{ enabled: boolean }> }>("/api/mcp")
       .then((r) => set("connectors")(r.connectors.length ? `${r.connectors.filter((c) => c.enabled).length} on · ${r.connectors.length} added` : "Add tools from the catalog"))
       .catch(() => {});
+    api<{ memories: unknown[] }>("/api/memories").then((r) => set("memory")(r.memories.length ? count(r.memories.length, "note") : "What the assistant knows about you")).catch(() => {});
     api<{ secrets: unknown[] }>("/api/secrets").then((r) => set("secrets")(r.secrets.length ? count(r.secrets.length, "secret") : "Keys and passwords for the AI")).catch(() => {});
     api<{ connected: boolean; login: string | null }>("/api/github").then((r) => set("github")(r.connected ? `@${r.login}` : "Not connected")).catch(() => {});
     api<{ gateways: Array<{ label: string }> }>("/api/gateways").then((r) => set("servers")(r.gateways.length ? r.gateways.map((g) => g.label).join(", ") : "No server connected")).catch(() => {});
@@ -82,6 +85,7 @@ export default function Settings() {
           <Row href="/settings/models" ic={ICONS.models} title="Models" detail={s.models} />
           <Row href="/settings/apis" ic={ICONS.apis} title="APIs" detail={s.apis} />
           <Row href="/settings/connectors" ic={ICONS.connectors} title="MCP connectors" detail={s.connectors} />
+          <Row href="/settings/memory" ic={ICONS.memory} title="Memory" detail={s.memory} />
           <Row href="/settings/secrets" ic={ICONS.secrets} title="Keys & secrets" detail={s.secrets} />
         </Group>
         <Group title="Code & servers">

@@ -57,6 +57,13 @@
       "when": 1798176035871,
       "tag": "0007_chat_media",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798593909640,
+      "tag": "0008_memories",
+      "breakpoints": true
     }
   ]
 }

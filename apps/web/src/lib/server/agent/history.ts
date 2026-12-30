@@ -175,9 +175,27 @@ export function displayMessage(m: unknown): DisplayParts {
   const thinking = blocks.filter((b) => b.type === "thinking").map((b) => (b.thinking as string) ?? "");
   return {
     role: isToolResult ? "tool" : (n.role as "user" | "assistant"),
-    text: textOf(blocks).replace(/^\(thinking only\)$/, ""),
+    text: (n.role === "assistant" ? withSources(blocks) : textOf(blocks)).replace(/^\(thinking only\)$/, ""),
     images: n.role === "user" ? imagesOf(blocks) : [],
     thinking: [extra, ...thinking].filter(Boolean).join("\n\n"),
     toolUseIds: blocks.filter((b) => b.type === "tool_use").map((b) => b.id as string),
   };
+}
+
+/** The reply's text, with the web pages it cited listed at the end. */
+export function withSources(blocks: Block[]): string {
+  // Cited answers arrive as many small text blocks: join them as written.
+  const cited = blocks.some((b) => b.type === "text" && Array.isArray(b.citations));
+  const text = blocks
+    .filter((b) => b.type === "text")
+    .map((b) => b.text as string)
+    .join(cited ? "" : "\n\n");
+  const seen = new Map<string, string>();
+  for (const b of blocks) {
+    for (const c of (Array.isArray(b.citations) ? b.citations : []) as Array<{ url?: string; title?: string }>) {
+      if (c.url && !seen.has(c.url)) seen.set(c.url, (c.title || new URL(c.url).hostname).replace(/[[\]]/g, ""));
+    }
+  }
+  if (!seen.size) return text;
+  return `${text}\n\n**Sources**\n${[...seen].slice(0, 10).map(([url, title]) => `- [${title}](${url})`).join("\n")}`;
 }
