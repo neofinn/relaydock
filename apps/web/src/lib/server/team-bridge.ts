@@ -61,13 +61,30 @@ export interface NeutralMessage {
   tool_calls?: NeutralCall[];
   tool_results?: NeutralResult[];
   raw?: NeutralRaw | null;
+  /** Photos the owner attached to a user message. */
+  images?: { media_type: string; data: string }[];
 }
+
+const PHOTO_TYPE = /^image\/(jpeg|png|gif|webp)$/;
 
 /** Provider-neutral messages → the provider's native history. Native turns from the same model are replayed as-is. */
 export function nativeHistory(messages: NeutralMessage[], kind: ProviderKind, key: string) {
   const stored: unknown[] = [];
   for (const m of messages) {
-    if (m.role === "user") stored.push({ role: "user", content: m.text || "(empty)" });
+    if (m.role === "user") {
+      const photos = (m.images ?? []).filter((i) => PHOTO_TYPE.test(i.media_type) && typeof i.data === "string").slice(0, 4);
+      stored.push(
+        photos.length
+          ? {
+              role: "user",
+              content: [
+                ...photos.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })),
+                { type: "text", text: m.text || "(see the photo)" },
+              ],
+            }
+          : { role: "user", content: m.text || "(empty)" },
+      );
+    }
     else if (m.role === "tool") {
       for (const r of m.tool_results ?? [])
         stored.push({ role: "tool", tool_call_id: r.call_id, content: r.is_error ? `ERROR: ${r.content}` : r.content });

@@ -167,7 +167,7 @@ function Bots() {
   );
 }
 
-const CORE_STAFF = ["manager", "cto", "recruiter", "hr", "android_dev", "ios_dev", "scribe", "video_producer", "maintenance", "git_hunter", "scout", "market_analyst", "risk_manager", "paper_trader"];
+const CORE_STAFF = ["manager", "cto", "recruiter", "hr", "android_dev", "ios_dev", "scribe", "video_producer", "maintenance", "git_hunter", "scout", "market_analyst", "risk_manager", "paper_trader", "openclaw"];
 
 /**
  * Teams: the built-in ones, and the owner's own, with Add team, putting bots on or off a team, and Deploy, which puts
