@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client/api";
 import { Markdown } from "@/components/Markdown";
+import { MediaCard } from "@/components/Artifact";
 import { Badge, Button, cx, Empty, ErrorText, Header } from "@/components/ui";
 
 /**
@@ -22,12 +23,30 @@ const TABS: [Tab, string][] = [
 
 interface Msg { role: string; text: string }
 interface Bot { name: string; role: string; model: string; tools: string[] }
+interface TeamGroup { name: string; description: string; members: string[]; builtin: boolean }
 interface Action { id: number; kind: string; payload: Record<string, unknown>; requested_by: string; status: string }
 interface Lead { id: number; name: string; company: string; email: string; phone: string; status: string; notes: string }
 interface Note { id: number; title: string; body: string; author: string; updated_at: number }
 interface Video { id: number; title?: string; caption?: string; aspect?: string; file: string; created_at: number }
 
 const t = (path: string, init?: { method?: string; body?: unknown }) => api(`/api/team/${path}`, init);
+
+const MEDIA_LINE = /\[media (image|video) ([0-9a-f-]{36})\]/g;
+
+/** A team message: Markdown, with each [media image|video <id>] line shown as the picture or video it names. */
+function TeamText({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(MEDIA_LINE)) {
+    const before = text.slice(last, m.index).trim();
+    if (before) parts.push(<Markdown key={`t${last}`} text={before} />);
+    parts.push(<div key={m[2]} className="my-2"><MediaCard id={m[2]!} kind={m[1] as "image" | "video"} /></div>);
+    last = m.index! + m[0].length;
+  }
+  const rest = text.slice(last).trim();
+  if (rest || !parts.length) parts.push(<Markdown key="rest" text={rest} />);
+  return <>{parts}</>;
+}
 
 export default function TeamPage() {
   const [tab, setTab] = useState<Tab>("chat");
@@ -180,7 +199,7 @@ function Chat({ onActivity }: { onActivity: () => void }) {
             ) : (
               <div key={i} className="text-[15px] text-zinc-100">
                 <p className="mb-1 text-[12px] font-medium text-zinc-500">Manager</p>
-                <Markdown text={m.text} />
+                <TeamText text={m.text} />
               </div>
             ),
           )}
@@ -274,6 +293,7 @@ function Bots() {
         {note && <p className="whitespace-pre-wrap text-[13px] text-zinc-300">{note}</p>}
       </form>
       <ErrorText>{err}</ErrorText>
+      <Teams bots={bots ?? []} />
       {bots && bots.length === 0 && <Empty title="No bots hired yet">Hire one above, or ask the Manager in Chat.</Empty>}
       {bots?.map((b) => (
         <div key={b.name} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
@@ -302,6 +322,107 @@ function Bots() {
         </div>
       ))}
     </Scroll>
+  );
+}
+
+const CORE_STAFF = ["manager", "cto", "recruiter", "hr", "android_dev", "ios_dev", "scribe", "video_producer", "maintenance", "git_hunter", "scout"];
+
+/** Teams: the built-in ones, and the owner's own, with Add team and putting bots on or off a team. */
+function Teams({ bots }: { bots: Bot[] }) {
+  const [teams, setTeams] = useState<TeamGroup[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(() => {
+    t("teams").then((r) => setTeams(r as TeamGroup[])).catch(() => setTeams([]));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load, bots]);
+  const run = async (path: string, body: unknown) => {
+    try {
+      const { result } = (await t(path, { body })) as { result: string };
+      setMsg(result);
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+    load();
+  };
+  const everyone = [...CORE_STAFF, ...bots.map((b) => b.name)];
+
+  return (
+    <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+      <div className="flex items-center gap-2">
+        <p className="flex-1 text-[14px] font-medium">Teams</p>
+        <button onClick={() => setAdding((v) => !v)} className="rounded-lg bg-white/10 px-2.5 py-1 text-[13px] active:bg-white/20">
+          {adding ? "Cancel" : "+ Add team"}
+        </button>
+      </div>
+      {adding && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            await run("teams", { name: name.trim(), description: desc.trim() });
+            setName("");
+            setDesc("");
+            setAdding(false);
+          }}
+          className="space-y-2"
+        >
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Team name, e.g. Sales" aria-label="Team name" maxLength={32}
+            className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[14px] outline-none" />
+          <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="What it's for (optional)" aria-label="Team purpose" maxLength={200}
+            className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[14px] outline-none" />
+          <Button disabled={!name.trim()} className="h-9 px-4 text-[14px]">Create team</Button>
+        </form>
+      )}
+      {msg && <p className="text-[13px] text-zinc-300">{msg}</p>}
+      {teams && [...teams.filter((g) => !g.builtin), ...teams.filter((g) => g.builtin)].map((g) => (
+        <div key={g.name} className="rounded-xl bg-black/20 p-2.5">
+          <div className="flex items-center gap-2">
+            <p className="flex-1 text-[14px] font-medium">
+              {g.name}
+              {g.builtin && <span className="ml-1.5 text-[11px] font-normal text-zinc-500">built-in</span>}
+            </p>
+            {!g.builtin && (
+              <button
+                onClick={() => confirm(`Delete the ${g.name} team? Its bots stay on staff.`) && void run("teams/delete", { name: g.name })}
+                className="text-[12px] text-red-400"
+              >
+                Delete
+              </button>
+            )}
+          </div>
+          {g.description && <p className="text-[12px] text-zinc-500">{g.description}</p>}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {g.members.length === 0 && <span className="text-[12px] text-zinc-500">No bots yet</span>}
+            {g.members.map((m) =>
+              g.builtin ? (
+                <Badge key={m}>{m}</Badge>
+              ) : (
+                <button key={m} onClick={() => void run("teams/members/remove", { team: g.name, bot: m })} aria-label={`Remove ${m} from ${g.name}`}
+                  className="rounded-full bg-white/10 px-2 py-0.5 text-[12px] text-zinc-200">
+                  {m} ×
+                </button>
+              ),
+            )}
+            {!g.builtin && (
+              <select
+                value=""
+                aria-label={`Add a bot to ${g.name}`}
+                onChange={(e) => e.target.value && void run("teams/members", { team: g.name, bot: e.target.value })}
+                className="rounded-full bg-sky-600/20 px-2 py-0.5 text-[12px] text-sky-300 outline-none"
+              >
+                <option value="">+ Add bot</option>
+                {everyone.filter((b) => !g.members.includes(b)).map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -458,7 +579,7 @@ function Approvals({ onChange }: { onChange: () => void }) {
   return (
     <Scroll>
       <p className="text-[13px] text-zinc-500">Emails, texts and changes through your RelayDock connections wait here until you approve them.</p>
-      {result && <p className="whitespace-pre-wrap rounded-xl bg-white/5 px-3 py-2 text-[13px] text-zinc-300">{result}</p>}
+      {result && <div className="rounded-xl bg-white/5 px-3 py-2 text-[13px] text-zinc-300"><TeamText text={result} /></div>}
       <ErrorText>{err}</ErrorText>
       {items && items.length === 0 && <Empty title="Nothing waiting" />}
       {items?.map((a) => {

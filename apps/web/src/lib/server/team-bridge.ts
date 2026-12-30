@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
 import { db, schema } from "./db";
 import { ApiError } from "./http";
@@ -10,7 +10,10 @@ import { listApiConnections } from "./api-connections";
 import { openUserConnectors } from "./mcp";
 import { historyFor, withoutThinking } from "./agent/history";
 import { displayFor, makeProvider, type ProviderKind } from "./agent/providers";
-import { apiTools, githubTools, mcpTools, type ToolSpec } from "./agent/tools";
+import { apiTools, githubTools, mcpTools, mediaTools, memoryTools, skillTools, webpageTools, type ToolSpec } from "./agent/tools";
+import { isStudioImage } from "./agent/skills";
+import { GatewayClient } from "./gateway-client";
+import { mediaSources } from "./media";
 
 /**
  * The bridge the team bot (apps/team-bot) uses to reach a user's RelayDock models and connections.
@@ -116,15 +119,67 @@ export async function teamComplete(
   };
 }
 
-/** The user's RelayDock connections as tools: connected APIs, MCP connectors and GitHub. Call close() when done. */
+/**
+ * Everything the RelayDock chat can use, as tools for the team: connected APIs, MCP connectors, GitHub, the skills
+ * library, the user's memory notes, reading web pages, and making images and videos. Call close() when done.
+ */
 export async function teamTools(userId: string): Promise<{ tools: ToolSpec[]; close: () => Promise<void> }> {
   const tools: ToolSpec[] = [];
   tools.push(...apiTools(userId, await listApiConnections(userId, true)));
   const gh = await githubToken(userId);
   if (gh) tools.push(...githubTools(gh));
+  const skills = await teamSkillTool(userId);
+  if (skills) tools.push(skills);
+  tools.push(...memoryTools(userId), ...webpageTools());
+  for (const t of mediaTools(userId, null, await mediaSources(userId).catch(() => []))) tools.push(teamMedia(t));
   const mcp = await openUserConnectors(userId);
   tools.push(...mcpTools(mcp.connections));
   return { tools, close: async () => void (await mcp.close().catch(() => {})) };
+}
+
+/**
+ * use_skill through one of the user's project environments (the skills live in the environment image and the
+ * server's skills folder): a studio project first, then the most recently used. The environment is started if
+ * it is stopped. Null when the user has no project on a server yet.
+ */
+async function teamSkillTool(userId: string): Promise<ToolSpec | null> {
+  const projects = await db
+    .select({ id: schema.projects.id, envId: schema.projects.envId, gatewayId: schema.projects.gatewayId, image: schema.projects.image })
+    .from(schema.projects)
+    .where(and(eq(schema.projects.userId, userId), isNotNull(schema.projects.gatewayId)))
+    .orderBy(desc(schema.projects.updatedAt))
+    .limit(20);
+  const p = projects.find((x) => isStudioImage(x.image)) ?? projects[0];
+  if (!p?.gatewayId) return null;
+  const gatewayId = p.gatewayId;
+  let inner: ToolSpec | null = null;
+  const base = skillTools({ projectId: p.id, envId: p.envId, gateway: null as unknown as GatewayClient })[0]!;
+  return {
+    ...base,
+    run: async (input, ctx) => {
+      if (!inner) {
+        const gateway = await GatewayClient.forGateway(userId, gatewayId);
+        const info = await gateway.get(p.envId).catch(() => null);
+        if (!info || info.state === "missing")
+          return { content: "The skills library needs a project environment: create one in Projects first.", isError: true };
+        if (info.state !== "running") await gateway.start(p.envId);
+        inner = skillTools({ projectId: p.id, envId: p.envId, gateway })[0]!;
+      }
+      return inner.run(input, ctx);
+    },
+  };
+}
+
+/** Images and videos the team makes: tell the bot to pass the media line on, so the Team chat shows the result. */
+function teamMedia(t: ToolSpec): ToolSpec {
+  return {
+    ...t,
+    run: async (input, ctx) => {
+      const out = await t.run(input, ctx);
+      if (out.isError) return out;
+      return { ...out, content: `${out.content}\nPut each [media …] line above in your reply exactly as written: the owner's Team chat shows it as the picture or video.` };
+    },
+  };
 }
 
 /** A tool's risk for a sample input (its classifier may need a valid input). */

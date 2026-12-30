@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .agents import Team
 from .apps import AppSpec
@@ -53,6 +53,20 @@ autofocus required><button>Sign in</button></form></body></html>"""
 
 class ChatIn(BaseModel):
     text: str
+
+
+class TeamIn(BaseModel):
+    name: str = Field(max_length=64)
+    description: str = Field(default="", max_length=200)
+
+
+class TeamNameIn(BaseModel):
+    name: str = Field(max_length=64)
+
+
+class TeamMemberIn(BaseModel):
+    team: str = Field(max_length=64)
+    bot: str = Field(max_length=64)
 
 
 class HireIn(BaseModel):
@@ -244,6 +258,27 @@ def create_app(team: Team) -> FastAPI:
         return [
             {"name": b.name, "role": b.role, "model": b.model, "tools": b.tools} for b in await team.roster()
         ]
+
+    # Teams: names travel in the body, so names with spaces need no URL encoding through RelayDock's proxy.
+    @app.get("/api/teams", dependencies=api)
+    async def teams() -> list[dict[str, Any]]:
+        return await team.teams()
+
+    @app.post("/api/teams", dependencies=api)
+    async def add_team(body: TeamIn) -> dict[str, str]:
+        return {"result": await team.add_team(body.name, body.description)}
+
+    @app.post("/api/teams/delete", dependencies=api)
+    async def delete_team(body: TeamNameIn) -> dict[str, str]:
+        return {"result": await team.delete_team(body.name)}
+
+    @app.post("/api/teams/members", dependencies=api)
+    async def add_member(body: TeamMemberIn) -> dict[str, str]:
+        return {"result": await team.add_to_team(body.team, body.bot)}
+
+    @app.post("/api/teams/members/remove", dependencies=api)
+    async def remove_member(body: TeamMemberIn) -> dict[str, str]:
+        return {"result": await team.remove_from_team(body.team, body.bot)}
 
     @app.post("/api/team/hire", dependencies=api)
     async def hire(body: HireIn) -> dict[str, str]:

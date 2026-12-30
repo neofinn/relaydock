@@ -557,9 +557,10 @@ export const mediaLine = (m: SavedMedia) => `[media ${m.kind} ${m.id}]`;
  * Photos the user attached in this chat, newest first (1 = the latest), plus earlier generated images by id: the
  * inputs for editing a photo or animating it, as data: URLs.
  */
-async function inputImages(userId: string, threadId: string, numbers: number[] = [], mediaIds: string[] = []): Promise<string[]> {
+async function inputImages(userId: string, threadId: string | null, numbers: number[] = [], mediaIds: string[] = []): Promise<string[]> {
   const out: string[] = [];
   if (numbers.length) {
+    if (!threadId) throw new Error("There are no attached photos here; pass media_ids of earlier images instead.");
     const rows = await db
       .select({ native: schema.messages.native })
       .from(schema.messages)
@@ -595,7 +596,7 @@ async function inputImages(userId: string, threadId: string, numbers: number[] =
 }
 
 /** generate_image and generate_video, through the user's connected APIs that offer those models. */
-export function mediaTools(userId: string, threadId: string, sources: MediaSource[]): ToolSpec[] {
+export function mediaTools(userId: string, threadId: string | null, sources: MediaSource[]): ToolSpec[] {
   const list = (kind: "image" | "video") =>
     sources
       .filter((s) => s[kind].length)

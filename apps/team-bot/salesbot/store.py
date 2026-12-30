@@ -11,6 +11,16 @@ from typing import Any
 import aiosqlite
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS teams (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS team_members (
+    team TEXT NOT NULL COLLATE NOCASE,
+    agent TEXT NOT NULL,
+    PRIMARY KEY (team, agent)
+);
 CREATE TABLE IF NOT EXISTS agents (
     name TEXT PRIMARY KEY,
     role TEXT NOT NULL,
@@ -152,6 +162,48 @@ class Store:
         cur = await self.db.execute("UPDATE agents SET active = 0 WHERE name = ? AND active = 1", (name,))
         await self.db.commit()
         return cur.rowcount > 0
+
+    # --- teams the owner made (a bot can be on several) ----------------------
+
+    async def add_team(self, name: str, description: str = "") -> None:
+        await self.db.execute("INSERT INTO teams (name, description, created_at) VALUES (?, ?, ?)", (name, description, time.time()))
+        await self.db.commit()
+
+    async def get_team(self, name: str) -> dict | None:
+        async with self.db.execute("SELECT * FROM teams WHERE name = ?", (name,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def list_teams(self) -> list[dict]:
+        """Each team with its member names (in the order they joined)."""
+        async with self.db.execute("SELECT * FROM teams ORDER BY created_at") as cur:
+            teams = [dict(r) for r in await cur.fetchall()]
+        async with self.db.execute("SELECT team, agent FROM team_members ORDER BY rowid") as cur:
+            members = await cur.fetchall()
+        for t in teams:
+            t["members"] = [m["agent"] for m in members if m["team"].lower() == t["name"].lower()]
+        return teams
+
+    async def delete_team(self, name: str) -> bool:
+        cur = await self.db.execute("DELETE FROM teams WHERE name = ?", (name,))
+        await self.db.execute("DELETE FROM team_members WHERE team = ?", (name,))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def add_team_member(self, team: str, agent: str) -> bool:
+        """False when the bot was already on the team."""
+        cur = await self.db.execute("INSERT OR IGNORE INTO team_members (team, agent) VALUES (?, ?)", (team, agent))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def remove_team_member(self, team: str, agent: str) -> bool:
+        cur = await self.db.execute("DELETE FROM team_members WHERE team = ? AND agent = ?", (team, agent))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def remove_from_all_teams(self, agent: str) -> None:
+        await self.db.execute("DELETE FROM team_members WHERE agent = ?", (agent,))
+        await self.db.commit()
 
     # --- task log ---------------------------------------------------------
 
