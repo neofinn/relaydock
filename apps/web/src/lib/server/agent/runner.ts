@@ -17,12 +17,13 @@ import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
 import { browserTools } from "./browser";
+import { technicianTools } from "./technician-tools";
 import { lazyUserEnvironment } from "../user-env";
 import { autoApproveWrites } from "./auto-approve";
 import { apiTools, environmentTools, mediaTools, memoryTools, webpageTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
-import { historyFor, withoutThinking } from "./history";
+import { historyFor, leanHistory, withoutThinking } from "./history";
 
 const MAX_TURNS_PER_RUN = 60;
 
@@ -57,13 +58,15 @@ async function appendMessage(threadId: string, native: Record<string, unknown>) 
 }
 
 /** The chat's history in the running provider's format (earlier messages may come from another provider). */
-async function loadHistory(threadId: string, kind: ProviderKind) {
+async function loadHistory(threadId: string, kind: ProviderKind, lean = false) {
   const rows = await db
     .select({ native: schema.messages.native })
     .from(schema.messages)
     .where(eq(schema.messages.threadId, threadId))
     .orderBy(asc(schema.messages.seq));
-  return historyFor(rows.map((r) => r.native), kind);
+  const stored = rows.map((r) => r.native);
+  // The technician keeps one chat per server for good: send its recent requests only (its notebook holds the rest).
+  return historyFor(lean ? leanHistory(stored) : stored, kind);
 }
 
 type ProviderRow = typeof schema.providerConfigs.$inferSelect;
@@ -110,7 +113,7 @@ function systemPrompt(opts: {
   github: boolean;
   mcp: string[];
   apis: Array<{ name: string; description: string }>;
-  server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null;
+  server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean; notes: string } | null;
   secrets?: string[];
   media?: { image: boolean; video: boolean };
   /** "search": Anthropic web search + fetch; "read": the read_webpage tool only. */
@@ -140,9 +143,16 @@ function systemPrompt(opts: {
       "",
       `You are the server technician for "${opts.server.label}", the VPS that runs RelayDock and its project environments.`,
       "Your job: find the cause of problems (services down, HTTPS/certificate errors, disk, memory, Docker, DNS, firewall) and fix them safely.",
+      "Work fast and lean; every step costs the user time and tokens:",
+      "- Start from your notebook (below). It holds what you already learned about this server: don't rediscover paths, repos or commands it lists.",
+      "- Routine jobs (push code, deploy, restart, read a log, renew a certificate) are one to three commands: run them directly, without surveying the server first. Combine checks into one command with && and ; and keep output short (tail, head, --since, -q, --no-pager, grep).",
+      "- Don't read whole files or long logs when grep, tail or a one-line check answers the question. Don't repeat a command whose output you already have.",
+      "- For any job a skill covers, load it with server_skill and follow it rather than working it out from scratch (server_skill with no name lists them, including the skills you installed).",
+      "- When you learn something that will save time next time (a path, the command that worked, a fix), call update_notes with the whole notebook, edited. Keep it short and current.",
+      "- Reply briefly: what you did and the result, plus anything the user must do.",
       "Work like a careful on-call engineer: look first (status, logs, config), explain the cause in one or two sentences, then make the smallest fix and check that it worked.",
       "Back up a config file before editing it (cp file file.bak.$(date +%s)). Never delete data volumes, databases or other apps' files. Prefer reloads over restarts.",
-      "To install a self-hosted app the user asks for (Chatwoot, Cal.com, OpenProject, AppFlowy, OpenSEO, VoiceStudio, Cap and others), first read its guide from the workspace image: `docker run --rm --entrypoint cat relaydock/workspace:latest /opt/skills/<name>/SKILL.md` (list them with `docker run --rm --entrypoint ls relaydock/workspace:latest /opt/skills`). Put each app in /opt/<app>, bind it to 127.0.0.1 on a port nothing else uses, publish it on its own subdomain with HTTPS, and never touch RelayDock's ports 80/443.",
+      "To install a self-hosted app the user asks for (Chatwoot, Cal.com, OpenProject, AppFlowy, OpenSEO, VoiceStudio, Cap and others), first read its guide with server_skill (e.g. server_skill name chatwoot). Put each app in /opt/<app>, bind it to 127.0.0.1 on a port nothing else uses, publish it on its own subdomain with HTTPS, and never touch RelayDock's ports 80/443.",
       "RelayDock itself lives in /opt/relaydock (compose files in deploy/hostinger, run `./technician.sh status` there for the watchdog's report). Other apps on the server are not yours to change unless the user asks.",
       "Never run update.sh or `docker compose up` for RelayDock in the foreground: it restarts the gateway your commands run through and cuts them off. To update RelayDock, point the user to Settings → Update app (it shows progress), or start it detached: `systemd-run --unit=relaydock-update --collect sh -c 'cd /opt/relaydock/deploy/hostinger && ./update.sh > /var/log/relaydock-update.log 2>&1'`.",
       opts.server.hostExec
@@ -151,6 +161,8 @@ function systemPrompt(opts: {
           : "server_run_command runs read-only commands straight away; changes wait for the user's approval, so batch a fix into one clear command."
         : "Server commands are not available: the gateway runs without RD_HOST_EXEC=1 or the technician is turned off. Say so and explain how to enable it (Settings → Technician).",
       "If the cause isn't clear from the server, look it up: read connected API docs (api_docs) and use the provider APIs the user connected.",
+      "",
+      `Your notebook for this server:\n${opts.server.notes ? opts.server.notes : "(empty: after this job, save the essentials with update_notes)"}`,
       "",
       "You also install skills on this server for every project (the user may call this hard-coding them). A skill is a folder with a SKILL.md (a playbook) and its scripts; the agent in each project loads it with use_skill.",
       "- Files the user attaches in this chat (videos, zipped repos...) are uploaded to /var/lib/relaydock/uploads/<id>/<name>; their paths are in the message.",
@@ -285,14 +297,15 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
       specs.push(...(project.autoApprove ? autoApproveWrites(envSpecs) : envSpecs));
     }
   }
-  let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null = null;
+  let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean; notes: string } | null = null;
   if (thread.kind === "technician" && thread.gatewayId) {
     const [gw] = await db.select().from(schema.gateways).where(and(eq(schema.gateways.id, thread.gatewayId), eq(schema.gateways.userId, thread.userId)));
     if (gw) {
       const gateway = await GatewayClient.forGateway(thread.userId, gw.id);
       const hostExec = gw.technicianMode !== "off" && (await gateway.hostInfo()).hostExec;
-      server = { label: gw.label, mode: gw.technicianMode, hostExec };
+      server = { label: gw.label, mode: gw.technicianMode, hostExec, notes: gw.technicianNotes };
       if (hostExec) specs.push(...serverTools(gateway, gw.technicianMode === "auto" ? "auto" : "ask", gw.label));
+      specs.push(...technicianTools({ userId: thread.userId, gatewayId: gw.id, gateway: hostExec ? gateway : null }));
     }
   }
   specs.push(...secretTools(Object.keys(secrets)));
@@ -431,7 +444,7 @@ async function loop(ctx: RunContext, resumeMessageId: string | null) {
     ctx.emit({ type: "turn_start" });
     const result = await ctx.provider.runTurn({
       system: ctx.system,
-      history: await loadHistory(ctx.thread.id, ctx.kind),
+      history: await loadHistory(ctx.thread.id, ctx.kind, ctx.thread.kind === "technician"),
       tools: [...ctx.tools.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
       signal: ctx.signal,
       emit: ctx.emit,

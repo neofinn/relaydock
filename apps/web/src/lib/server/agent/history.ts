@@ -199,3 +199,45 @@ export function withSources(blocks: Block[]): string {
   if (!seen.size) return text;
   return `${text}\n\n**Sources**\n${[...seen].slice(0, 10).map(([url, title]) => `- [${title}](${url})`).join("\n")}`;
 }
+
+/** A user message the person wrote (or a report sent in their name), not tool results going back to the model. */
+function isUserTurn(m: Native): boolean {
+  return m.role === "user" && !blocksOf(m).some((b) => b.type === "tool_result");
+}
+
+function clipText(s: string, limit: number) {
+  return s.length <= limit ? s : `${s.slice(0, Math.floor(limit * 0.4))}\n…[${s.length - limit} characters cut from an earlier step]…\n${s.slice(-Math.floor(limit * 0.6))}`;
+}
+
+/**
+ * A long-running chat (the server technician keeps one per server) cut down to what the model needs: the last
+ * `keep`-ish requests from the user, with earlier requests' command outputs shortened and their thinking set aside.
+ * The current request (from its user message on) is untouched, so its prefix stays the same between steps and stays
+ * cached. The window moves in blocks of `keep` requests, so it changes only every few requests.
+ */
+export function leanHistory(stored: unknown[], { keep = 6, outputLimit = 1500 } = {}): unknown[] {
+  const msgs = stored as Native[];
+  const turns = msgs.map((m, i) => (isUserTurn(m) ? i : -1)).filter((i) => i >= 0);
+  if (!turns.length) return stored;
+  const n = turns.length;
+  const firstTurn = n <= 2 * keep ? 0 : (Math.floor((n - 1) / keep) - 1) * keep;
+  const start = turns[firstTurn]!;
+  const current = turns[n - 1]!;
+  return msgs.slice(start).map((m, j) => {
+    if (start + j >= current) return m;
+    const lean = (withoutThinking(m) ?? m) as Native;
+    if (lean.role === "tool" && typeof lean.content === "string") return { ...lean, content: clipText(lean.content, outputLimit) };
+    if (lean.role === "user" && Array.isArray(lean.content))
+      return {
+        ...lean,
+        content: (lean.content as Block[]).map((b) => {
+          if (b.type !== "tool_result") return b;
+          if (typeof b.content === "string") return { ...b, content: clipText(b.content, outputLimit) };
+          if (Array.isArray(b.content))
+            return { ...b, content: (b.content as Block[]).map((c) => (c.type === "text" && typeof c.text === "string" ? { ...c, text: clipText(c.text, outputLimit) } : c)) };
+          return b;
+        }),
+      };
+    return lean;
+  });
+}
