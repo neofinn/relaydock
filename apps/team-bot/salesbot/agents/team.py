@@ -314,8 +314,14 @@ class Team:
         spec = AgentSpec(name=name, role=name, system_prompt=prompt, model=self.settings.default_model)
         return Agent(spec, tools, self.gateway, self.settings, self.store)
 
-    def manager(self, memory: str = "", chat_id: str = "") -> Agent:
+    def manager(self, memory: str = "", chat_id: str = "", focus: dict[str, Any] | None = None) -> Agent:
         prompt = MANAGER_PROMPT
+        if focus:
+            about = f" ({focus['description']})" if focus.get("description") else ""
+            prompt += (f"\n\nThis chat is the owner's deployed {focus['name']} team{about}. Its bots: "
+                       f"{', '.join(focus['members']) or 'none yet'}. Do the owner's requests with this team: hand the "
+                       "work to these bots first, by name. Bring in other staff only when the team can't do a part, "
+                       "and say who you brought in and why.")
         if memory:
             prompt += ("\n\nLong-term memory of this chat (older turns, summarized; the recent turns follow as "
                        "messages):\n" + memory)
@@ -560,7 +566,8 @@ class Team:
 
     # --- public API used by chat front-ends --------------------------------
 
-    async def handle(self, chat_id: str, text: str, user_saved: bool = False) -> str:
+    async def handle(self, chat_id: str, text: str, user_saved: bool = False,
+                     focus: dict[str, Any] | None = None) -> str:
         """Process one message from the owner through the Manager.
 
         user_saved: the message is already in the chat history (saved as soon as it was sent, so it survives the
@@ -577,7 +584,7 @@ class Team:
             except Exception:  # the rewrite is an optimisation: fall back to the owner's words
                 log.warning("prompt converter failed; sending the message as written", exc_info=True)
         try:
-            reply = await self.manager(memory, chat_id).run(ask, history)
+            reply = await self.manager(memory, chat_id, focus).run(ask, history)
         except LLMError as exc:
             reply = f"Configuration problem: {exc}"
         except Exception as exc:  # provider SDK errors: bad/missing key, network, rate limits
@@ -795,14 +802,33 @@ class Team:
 
     async def teams(self) -> list[dict[str, Any]]:
         """Built-in teams (fixed) first, then the owner's own teams, each with members that are still on staff."""
+        deployed = await self.store.deployed_teams()
         out: list[dict[str, Any]] = [
-            {"name": name, "description": "", "members": list(members), "builtin": True} for name, members in TEAMS.items()
+            {"name": name, "description": "", "members": list(members), "builtin": True,
+             "deployed": name.lower() in deployed} for name, members in TEAMS.items()
         ]
         hired = {b.name for b in await self.store.list_agents()}
         for t in await self.store.list_teams():
             members = [m for m in t["members"] if m in STAFF or m in hired]
-            out.append({"name": t["name"], "description": t["description"], "members": members, "builtin": False})
+            out.append({"name": t["name"], "description": t["description"], "members": members, "builtin": False,
+                        "deployed": t["name"].lower() in deployed})
         return out
+
+    async def find_team(self, name: str) -> dict[str, Any] | None:
+        """A team (built-in or the owner's), matched without regard to case."""
+        key = re.sub(r"\s+", " ", name or "").strip().lower()
+        return next((t for t in await self.teams() if t["name"].lower() == key), None)
+
+    async def deploy_team(self, name: str, deployed: bool = True) -> str:
+        t = await self.find_team(name)
+        if not t:
+            return f"No team called {name!r}."
+        if deployed and not t["members"]:
+            return f"Put at least one bot on the {t['name']} team before deploying it."
+        await self.store.set_team_deployed(t["name"], deployed)
+        if deployed:
+            return f"Team {t['name']} deployed: it's in the menu under Teams, with its own chat."
+        return f"Team {t['name']} taken out of the menu. Its bots and its chat history stay."
 
     async def add_team(self, name: str, description: str = "") -> str:
         name = re.sub(r"\s+", " ", name).strip()

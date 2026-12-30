@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS teams (
     description TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deployed_teams (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    deployed_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS team_members (
     team TEXT NOT NULL COLLATE NOCASE,
     agent TEXT NOT NULL,
@@ -211,8 +215,21 @@ class Store:
     async def delete_team(self, name: str) -> bool:
         cur = await self.db.execute("DELETE FROM teams WHERE name = ?", (name,))
         await self.db.execute("DELETE FROM team_members WHERE team = ?", (name,))
+        await self.db.execute("DELETE FROM deployed_teams WHERE name = ?", (name,))
         await self.db.commit()
         return cur.rowcount > 0
+
+    async def set_team_deployed(self, name: str, deployed: bool) -> None:
+        """Deployed teams get their own entry in RelayDock's menu and their own chat."""
+        if deployed:
+            await self.db.execute("INSERT OR IGNORE INTO deployed_teams (name, deployed_at) VALUES (?, ?)", (name, time.time()))
+        else:
+            await self.db.execute("DELETE FROM deployed_teams WHERE name = ?", (name,))
+        await self.db.commit()
+
+    async def deployed_teams(self) -> set[str]:
+        async with self.db.execute("SELECT name FROM deployed_teams") as cur:
+            return {r["name"].lower() for r in await cur.fetchall()}
 
     async def add_team_member(self, team: str, agent: str) -> bool:
         """False when the bot was already on the team."""

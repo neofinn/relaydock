@@ -7,6 +7,7 @@ import { cx } from "./ui";
 
 interface ChatRow { id: string; title: string; status: string; kind: string }
 interface ProjectRow { id: string; name: string; envState: string }
+interface TeamRow { name: string; deployed?: boolean }
 interface GatewayRow { id: string; label: string; technicianMode: "off" | "ask" | "auto"; shared: boolean }
 
 const DrawerContext = createContext<{ open: () => void } | null>(null);
@@ -48,6 +49,7 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
   const [chats, setChats] = useState<ChatRow[] | null>(null);
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
   const [servers, setServers] = useState<GatewayRow[]>([]);
+  const [teams, setTeams] = useState<TeamRow[]>([]);
   const [opening, setOpening] = useState<string | null>(null);
   const router = useRouter();
   useEffect(() => {
@@ -55,6 +57,10 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
     api<{ gateways: GatewayRow[] }>("/api/gateways")
       .then((r) => setServers(r.gateways.filter((g) => !g.shared && g.technicianMode !== "off")))
       .catch(() => setServers([]));
+    // Deployed teams (Team → Bots → Deploy); none when the team isn't installed.
+    api<TeamRow[]>("/api/team/teams")
+      .then((r) => setTeams(Array.isArray(r) ? r.filter((x) => x.deployed) : []))
+      .catch(() => setTeams([]));
     api<{ threads: ChatRow[] }>("/api/threads?scope=chats").then((r) => setChats(r.threads)).catch(() => setChats([]));
     api<{ projects: ProjectRow[] }>("/api/projects").then((r) => setProjects(r.projects)).catch(() => setProjects([]));
   }, []);
@@ -123,6 +129,26 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
             </Link>
           ))}
           {!!projects?.length && <Link href="/projects" className={cx(item(path === "/projects"), "text-[13px] text-zinc-500")}>All projects</Link>}
+
+          {teams.length > 0 && (
+            <>
+              <div className="flex items-center justify-between px-3 pt-4 pb-1">
+                <span className="text-[12px] font-medium tracking-wide text-zinc-500 uppercase">Teams</span>
+                <Link href="/team" className="text-[13px] text-sky-400">Manage</Link>
+              </div>
+              {teams.map((t) => {
+                const href = `/teams/${encodeURIComponent(t.name)}`;
+                return (
+                  <Link key={t.name} href={href} className={item(path === href)}>
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-[12px] font-semibold text-sky-300">
+                      {t.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="truncate">{t.name}</span>
+                  </Link>
+                );
+              })}
+            </>
+          )}
 
           <div className="px-3 pt-4 pb-1 text-[12px] font-medium tracking-wide text-zinc-500 uppercase">Chats</div>
           {chats?.length === 0 && <p className="px-3 py-1 text-[13px] text-zinc-500">No chats yet.</p>}
