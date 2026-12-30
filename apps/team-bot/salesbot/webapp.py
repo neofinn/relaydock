@@ -51,10 +51,17 @@ p{color:#b42318;margin:0}</style></head><body><form method="post" action="/login
 autofocus required><button>Sign in</button></form></body></html>"""
 
 
+class ImageIn(BaseModel):
+    media_type: str = Field(pattern=r"^image/(jpeg|png|gif|webp)$")
+    data: str = Field(max_length=4_000_000)  # base64, a phone photo shrunk to 1600 px
+
+
 class ChatIn(BaseModel):
     text: str
     # A deployed team's own chat; empty for the main team chat.
     team: str = Field(default="", max_length=64)
+    # Photos attached to this message; the Manager sees them with it (they aren't kept in the history).
+    images: list[ImageIn] = Field(default_factory=list, max_length=4)
 
 
 class TeamIn(BaseModel):
@@ -235,11 +242,12 @@ def create_app(team: Team) -> FastAPI:
         task = runs.get(chat_id)
         return task is not None and not task.done()
 
-    async def answer(text: str, chat_id: str = CHAT_ID, focus: dict[str, Any] | None = None) -> None:
+    async def answer(text: str, chat_id: str = CHAT_ID, focus: dict[str, Any] | None = None,
+                     images: list[dict[str, str]] | None = None) -> None:
         try:
             reply = await run_command(team, chat_id, text)
             if reply is None:
-                await team.handle(chat_id, text, user_saved=True, focus=focus)
+                await team.handle(chat_id, text, user_saved=True, focus=focus, images=images)
                 return
         except Exception as exc:
             log.exception("chat failed")
@@ -257,7 +265,8 @@ def create_app(team: Team) -> FastAPI:
         last = await team.store.recent_chat(chat_id, 1)
         if last != [("user", text)]:  # "Send again" after an interruption: the message is already saved
             await team.store.add_chat(chat_id, "user", text)
-        runs[chat_id] = asyncio.create_task(answer(text, chat_id, focus))
+        images = [i.model_dump() for i in body.images]
+        runs[chat_id] = asyncio.create_task(answer(text, chat_id, focus, images))
         return {"ok": True, "working": True}
 
     @app.get("/api/chat/state", dependencies=api)

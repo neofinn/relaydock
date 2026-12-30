@@ -30,6 +30,8 @@ def _message(m: Message) -> dict[str, Any]:
         out["tool_calls"] = [asdict(c) for c in m.tool_calls]
     if m.tool_results:
         out["tool_results"] = [asdict(r) for r in m.tool_results]
+    if m.images:
+        out["images"] = m.images
     # Native assistant turns from RelayDock are replayed as-is (keeps thinking blocks with their model).
     if m.raw_provider == "relaydock" and m.raw is not None:
         out["raw"] = m.raw

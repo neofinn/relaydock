@@ -38,6 +38,8 @@ class Message:
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_results: list[ToolResult] = field(default_factory=list)
+    # Photos the owner attached to this message: {"media_type": "image/jpeg", "data": "<base64>"}.
+    images: list[dict[str, str]] = field(default_factory=list)
     # The provider's own representation of an assistant turn. Replayed verbatim
     # to the same provider so provider-specific state (e.g. Claude thinking
     # blocks, Gemini thought signatures) survives the round trip.

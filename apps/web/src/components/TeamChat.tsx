@@ -1,11 +1,15 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { MAX_INLINE_TEXT, TEXT_EXT, shrinkImage } from "./Attach";
 import { api } from "@/lib/client/api";
 import { Markdown } from "@/components/Markdown";
 import { MediaCard } from "@/components/Artifact";
 import { cx, Empty } from "@/components/ui";
 
 interface Msg { role: string; text: string }
+/** A photo or text file attached to the next team message. */
+interface TeamFile { key: string; name: string; image?: { mediaType: string; data: string; preview: string }; text?: string; error?: string }
+const MAX_PHOTOS = 4;
 
 const t = (path: string, init?: { method?: string; body?: unknown }) => api(`/api/team/${path}`, init);
 
@@ -36,6 +40,8 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
   const [busy, setBusy] = useState(false);
   const [unanswered, setUnanswered] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [files, setFiles] = useState<TeamFile[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const wasBusy = useRef(false);
 
@@ -81,13 +87,34 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs, busy]);
 
-  async function post(q: string) {
+  async function pick(e: ChangeEvent<HTMLInputElement>) {
+    const chosen = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    for (const file of chosen) {
+      const key = `${file.name}-${file.size}-${Math.random()}`;
+      try {
+        if (file.type.startsWith("image/")) {
+          if (files.filter((f) => f.image).length >= MAX_PHOTOS) throw new Error(`at most ${MAX_PHOTOS} photos per message`);
+          const img = await shrinkImage(file);
+          setFiles((f) => [...f, { key, name: file.name, image: img }]);
+        } else if (file.type.startsWith("text/") || TEXT_EXT.test(file.name)) {
+          const body = await file.text();
+          if (body.length > MAX_INLINE_TEXT) throw new Error("too long to send (over 200 KB of text)");
+          setFiles((f) => [...f, { key, name: file.name, text: body }]);
+        } else throw new Error("the team can read photos and text files (txt, md, csv, json, code…)");
+      } catch (er) {
+        setFiles((f) => [...f, { key, name: file.name, error: (er as Error).message }]);
+      }
+    }
+  }
+
+  async function post(q: string, images: { media_type: string; data: string }[] = []) {
     setBusy(true);
     wasBusy.current = true;
     setUnanswered(false);
     setErr(null);
     try {
-      await t("chat/send", { method: "POST", body: { text: q, team } });
+      await t("chat/send", { method: "POST", body: { text: q, team, images } });
     } catch (er) {
       setErr((er as Error).message);
     }
@@ -96,11 +123,17 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
-    const q = text.trim();
-    if (!q || busy) return;
+    const ready = files.filter((f) => !f.error);
+    const typed = text.trim();
+    if ((!typed && !ready.length) || busy) return;
+    const names = ready.map((f) => `📎 ${f.name}`).join("\n");
+    const texts = ready.filter((f) => f.text !== undefined).map((f) => `\n\n--- ${f.name} ---\n${f.text}`).join("");
+    const q = [typed || (ready.some((f) => f.image) ? "(see the photo)" : "(see the file)"), names].filter(Boolean).join("\n\n") + texts;
+    const images = ready.flatMap((f) => (f.image ? [{ media_type: f.image.mediaType, data: f.image.data }] : []));
     setText("");
+    setFiles([]);
     setMsgs((m) => [...(m ?? []), { role: "user", text: q }]);
-    await post(q);
+    await post(q, images);
   }
 
   function retry() {
@@ -110,6 +143,8 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
       void post(last.text);
     }
   }
+
+  const canSend = !busy && (!!text.trim() || files.some((f) => !f.error));
 
   return (
     <>
@@ -150,7 +185,34 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
           <div ref={end} />
         </div>
       </div>
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-2 border-t border-white/5 px-3 pt-2">
+          {files.map((f) => (
+            <span key={f.key} className={cx("flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[13px]", f.error ? "border-amber-400/40 text-amber-300" : "border-white/10 text-zinc-300")}>
+              {f.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={f.image.preview} alt="" className="h-8 w-8 rounded object-cover" />
+              ) : (
+                <span aria-hidden>📄</span>
+              )}
+              <span className="max-w-[10rem] truncate">{f.name}</span>
+              {f.error && <span className="text-[12px]">: {f.error}</span>}
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))} className="px-1 text-zinc-500">×</button>
+            </span>
+          ))}
+        </div>
+      )}
       <form onSubmit={send} className="flex items-end gap-2 border-t border-white/5 px-3 py-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+        <input ref={picker} type="file" multiple accept="image/*,text/*,.md,.csv,.tsv,.json,.yaml,.yml,.txt,.log,.py,.js,.ts,.sql" className="hidden" onChange={pick} />
+        <button
+          type="button"
+          aria-label="Attach photo or file"
+          onClick={() => picker.current?.click()}
+          disabled={busy}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-300"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
         <textarea
           aria-label="Message the Manager"
           value={text}
@@ -167,8 +229,8 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
         />
         <button
           aria-label="Send"
-          disabled={!text.trim() || busy}
-          className={cx("flex h-10 w-10 items-center justify-center rounded-full", text.trim() && !busy ? "bg-sky-500 text-white" : "bg-white/10 text-zinc-500")}
+          disabled={!canSend}
+          className={cx("flex h-10 w-10 items-center justify-center rounded-full", canSend ? "bg-sky-500 text-white" : "bg-white/10 text-zinc-500")}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
         </button>

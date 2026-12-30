@@ -29,11 +29,11 @@ export interface Attachment {
 }
 
 const MAX_IMAGE_SIDE = 1600;
-const MAX_INLINE_TEXT = 200_000;
-const TEXT_EXT = /\.(txt|md|csv|tsv|json|ya?ml|toml|ini|env|log|xml|html?|css|js|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|php)$/i;
+export const MAX_INLINE_TEXT = 200_000;
+export const TEXT_EXT = /\.(txt|md|csv|tsv|json|ya?ml|toml|ini|env|log|xml|html?|css|js|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|php)$/i;
 
 /** A photo as JPEG, at most 1600 px on its longest side (small enough to send, sharp enough to read). */
-async function shrinkImage(file: File): Promise<{ mediaType: string; data: string; preview: string }> {
+export async function shrinkImage(file: File): Promise<{ mediaType: string; data: string; preview: string }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");

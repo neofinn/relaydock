@@ -143,4 +143,23 @@ RELAYDOCK_BROWSE = Tool(
 )
 
 
+async def _skill(args: dict[str, Any], ctx: ToolContext) -> str:
+    skill_input = {k: v for k, v in args.items() if v not in (None, "")}
+    return await _use({"tool": "use_skill", "input": skill_input}, ctx)
+
+
+RELAYDOCK_SKILL = Tool(
+    "use_skill",
+    "RelayDock's skills library: tested playbooks with the method, rules and scripts for a kind of work (e.g. "
+    "quant-models for HMM/XGBoost/GNN trading models, xlsx/docx/pdf/pptx documents, frontend-design, "
+    "video, SEO and marketing). Call it without a name to list them all, then with a name to load one, and "
+    "follow it before doing that kind of work.",
+    schema({
+        "name": string("Skill name from the list, e.g. quant-models; leave empty to list them"),
+        "file": string("Optional file inside the skill, e.g. reference.md"),
+    }),
+    _skill,
+)
+
+
 RELAYDOCK_TOOLS = [RELAYDOCK_CONNECTIONS, RELAYDOCK_USE]

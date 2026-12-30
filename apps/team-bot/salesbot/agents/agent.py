@@ -33,9 +33,10 @@ class Agent:
     def name(self) -> str:
         return self.spec.name
 
-    async def run(self, task: str, history: list[Message] | None = None) -> str:
+    async def run(self, task: str, history: list[Message] | None = None,
+                  images: list[dict[str, str]] | None = None) -> str:
         """Work on a task, calling tools as needed, and return the final answer."""
-        messages: list[Message] = [*(history or []), Message(role="user", text=task)]
+        messages: list[Message] = [*(history or []), Message(role="user", text=task, images=list(images or []))]
         specs = [t.spec for t in self.tools.values()]
         ctx = ToolContext(settings=self.settings, store=self.store, agent_name=self.name)
 
