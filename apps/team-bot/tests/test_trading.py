@@ -121,3 +121,27 @@ async def _call(fn, args, c):
         return await fn(args, c)
     except Exception as exc:  # ToolError carries the message back to the model
         return exc
+
+
+async def test_nse_tools_list_and_call(monkeypatch):
+    from salesbot.tools import nse
+
+    calls = []
+
+    async def rpc(server, method, params=None):
+        calls.append((server, method, params))
+        if method == "tools/list":
+            return {"tools": [
+                {"name": "cm_get_stock_quote", "description": "Live quote", "inputSchema": {"properties": {"symbol": {}}, "required": ["symbol"]}},
+                {"name": "force_gc", "description": "maintenance"},
+            ]}
+        return {"content": [{"type": "text", "text": '{"symbol":"RELIANCE","lastPrice":1221}'}]}
+
+    monkeypatch.setattr(nse, "_rpc", rpc)
+    listing = await nse._tools({"server": "live"}, None)
+    assert "- cm_get_stock_quote(symbol*): Live quote" in listing and "force_gc" not in listing
+    out = await nse._call({"server": "live", "tool": "cm_get_stock_quote", "arguments": {"symbol": "RELIANCE"}}, None)
+    assert out == '{"symbol":"RELIANCE","lastPrice":1221}'
+    assert calls[-1] == ("live", "tools/call", {"name": "cm_get_stock_quote", "arguments": {"symbol": "RELIANCE"}})
+    with pytest.raises(Exception, match="not available"):
+        await nse._call({"server": "history", "tool": "force_gc"}, None)

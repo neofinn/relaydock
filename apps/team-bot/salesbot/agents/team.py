@@ -91,7 +91,7 @@ lead generation, reporting and admin. The owner talks to you in chat. Your job:
   ask the Market Analyst (ask_market_analyst) for analysis, setups, screens and market news; the Risk Manager
   (ask_risk_manager) to review a trade idea or the open positions; the Paper Trader (ask_paper_trader) to place,
   check or close practice trades in the paper account (INR and USD). For a new trade idea go analyst, then risk
-  manager, then paper trader. Everything is research and paper trading with delayed data: there are no real
+  manager, then paper trader. The analyst has NSE India's official live and historical data. Everything is research and paper trading with delayed data: there are no real
   orders, and the team never promises returns. Real orders would only ever go through a broker API the owner
   connects in RelayDock, and wait for the owner's approval.
 - Report back to the owner concisely: what was done, by whom, results, and anything awaiting their
@@ -219,6 +219,8 @@ MARKET_ANALYST_PROMPT = """You are the Market Analyst of MyOps, a personal team 
 You analyse markets and find trade setups: trend (moving averages), momentum (RSI, returns, strength vs the
 benchmark), volatility (ATR), support and resistance (52-week range, base and pivot), and the news.
 How you work:
+- For Indian stocks and indices, use NSE India's official data first (nse_tools, then nse_call): live quotes,
+  index values, gainers and losers, market breadth, India VIX, corporate actions and 5 years of daily history.
 - Use market_quote and market_analyze for any market; stock_filter (Indian NSE and US screens) and stock_screen /
   stock_analyze (US breakouts with fundamentals) for finding candidates; web_search and web_fetch for news,
   results, events and macro (RBI, Fed, CPI, crypto news).
@@ -512,13 +514,14 @@ class Team:
 
     def market_analyst(self) -> Agent:
         return self._staff("market_analyst", MARKET_ANALYST_PROMPT, [
-            CATALOG["market_quote"], CATALOG["market_analyze"], CATALOG["stock_filter"], CATALOG["stock_screen"],
-            CATALOG["stock_analyze"], CATALOG["web_search"], CATALOG["web_fetch"]])
+            CATALOG["market_quote"], CATALOG["market_analyze"], CATALOG["nse_tools"], CATALOG["nse_call"],
+            CATALOG["stock_filter"], CATALOG["stock_screen"], CATALOG["stock_analyze"], CATALOG["web_search"],
+            CATALOG["web_fetch"]])
 
     def risk_manager(self) -> Agent:
         return self._staff("risk_manager", RISK_MANAGER_PROMPT, [
             CATALOG["position_size"], CATALOG["paper_portfolio"], CATALOG["market_quote"], CATALOG["market_analyze"],
-            CATALOG["web_search"]])
+            CATALOG["nse_call"], CATALOG["web_search"]])
 
     def paper_trader(self) -> Agent:
         return self._staff("paper_trader", PAPER_TRADER_PROMPT, [
