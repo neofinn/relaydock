@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { AppUpdate } from "@/components/AppUpdate";
+import { ServerApps } from "./ServerApps";
 import { ItemRow, RowList, SectionHead, selectCls, smallBtn } from "./Row";
 import { NOTES_LIMIT } from "@/lib/technician";
 
@@ -78,6 +79,7 @@ export function Servers() {
                 </Field>
                 {g.technicianMode !== "off" && <TechnicianNotes gatewayId={g.id} />}
                 {g.technicianMode !== "off" && <AppUpdate gatewayId={g.id} />}
+                {g.technicianMode !== "off" && <ServerApps gatewayId={g.id} />}
                 {msg[g.id] && <p className="text-[12px] text-zinc-400">{msg[g.id]}</p>}
                 <div className="flex gap-2">
                   <Button variant="subtle" className={smallBtn} onClick={act(g.id, () => api(`/api/gateways/${g.id}/test`, { body: {} }), (r) => {
