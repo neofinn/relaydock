@@ -11,6 +11,30 @@ from typing import Any
 import aiosqlite
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS paper_accounts (
+    currency TEXT PRIMARY KEY,
+    cash REAL NOT NULL,
+    start REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paper_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    market TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    side TEXT NOT NULL,
+    qty REAL NOT NULL,
+    entry REAL NOT NULL,
+    stop REAL NOT NULL,
+    target REAL,
+    reason TEXT NOT NULL DEFAULT '',
+    opened_by TEXT NOT NULL DEFAULT '',
+    opened_at REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    exit REAL,
+    pnl REAL,
+    exit_reason TEXT,
+    closed_at REAL
+);
 CREATE TABLE IF NOT EXISTS teams (
     name TEXT PRIMARY KEY COLLATE NOCASE,
     description TEXT NOT NULL DEFAULT '',

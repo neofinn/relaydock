@@ -6,6 +6,7 @@ from .base import Tool, ToolContext, ToolError
 from .codebook import CODE_REFERENCE
 from .crm import CRM_ADD_LEAD, CRM_EXPORT_CSV, CRM_FIND_LEADS, CRM_UPDATE_LEAD
 from .github import GITHUB_REPO, GITHUB_SEARCH
+from .markets import MARKET_ANALYZE, MARKET_QUOTE, PAPER_CLOSE, PAPER_PORTFOLIO, PAPER_TRADE, POSITION_SIZE
 from .openclaw import OPENCLAW_BROWSE
 from .stocks import STOCK_ANALYZE, STOCK_FILTER, STOCK_SCREEN
 from .outbound import SEND_EMAIL, SEND_SMS, execute_action
@@ -23,6 +24,12 @@ CATALOG: dict[str, Tool] = {
         STOCK_ANALYZE,
         STOCK_SCREEN,
         STOCK_FILTER,
+        MARKET_QUOTE,
+        MARKET_ANALYZE,
+        POSITION_SIZE,
+        PAPER_TRADE,
+        PAPER_PORTFOLIO,
+        PAPER_CLOSE,
         CODE_REFERENCE,
         SEND_EMAIL,
         SEND_SMS,
