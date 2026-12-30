@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/server/auth";
 import { ApiError, body, route, type Ctx } from "@/lib/server/http";
 import { loadThread } from "@/lib/server/threads";
 import { buildTimeline } from "@/lib/server/agent/timeline";
-import { switchThreadProvider } from "@/lib/server/agent/runner";
+import { queueView, switchThreadProvider } from "@/lib/server/agent/runner";
 
 export const GET = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);
@@ -28,6 +28,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
     project: project ?? null,
     gatewayId: thread.kind === "technician" ? thread.gatewayId : null,
     timeline: await buildTimeline(thread.id),
+    queue: await queueView(thread.id),
   });
 });
 

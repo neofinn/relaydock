@@ -5,7 +5,7 @@ import { webToolsAvailable } from "./providers/anthropic";
 import "server-only";
 import { secretEnv } from "../user-secrets";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import type { RunEvent, ThreadStatus, ToolCallStatus } from "@/lib/events";
+import type { QueuedView, RunEvent, ThreadStatus, ToolCallStatus } from "@/lib/events";
 import { db, schema } from "../db";
 import { getSecret } from "../secrets";
 import { ApiError } from "../http";
@@ -510,14 +510,92 @@ function launch(thread: ThreadRow, body: (ctx: RunContext) => Promise<void>) {
     } finally {
       setAbort(thread.id, null);
       await ctx?.close().catch(() => {});
+      // Next message the user sent while this ran (not after Stop: the cancel route hands those back).
+      if (!ac.signal.aborted) void drainQueue(thread.id, thread.userId);
     }
   })();
 }
 
+type Images = Array<{ mediaType: string; data: string }>;
+
 /** Start a run with a new user message. Pending approvals are treated as denied. */
-export async function startRun(userId: string, threadId: string, text: string, images: Array<{ mediaType: string; data: string }> = []) {
+export async function startRun(userId: string, threadId: string, text: string, images: Images = []) {
   const thread = await claim(threadId, userId, ["idle", "error", "awaiting_approval"]);
   if (!thread) throw new ApiError(409, "This chat is already running");
+  await runMessage(thread, text, images);
+}
+
+/**
+ * Send a message, or queue it if the chat is busy: queued messages run one after another, oldest first, as soon as
+ * the current run finishes. Returns whether it was queued.
+ */
+export async function sendOrQueue(userId: string, threadId: string, text: string, images: Images = []): Promise<{ queued: boolean }> {
+  const thread = await claim(threadId, userId, ["idle", "error", "awaiting_approval"]);
+  if (thread) {
+    await runMessage(thread, text, images);
+    return { queued: false };
+  }
+  const [row] = await db.select({ status: schema.threads.status }).from(schema.threads).where(and(eq(schema.threads.id, threadId), eq(schema.threads.userId, userId)));
+  if (!row) throw new ApiError(404, "Chat not found");
+  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.queuedMessages).where(eq(schema.queuedMessages.threadId, threadId));
+  if ((count?.n ?? 0) >= 20) throw new ApiError(429, "20 messages are already waiting; wait for the chat to catch up");
+  await db.insert(schema.queuedMessages).values({ threadId, text, images });
+  await publishQueue(threadId);
+  // The run may have finished between the claim and the insert: start the queue now if so.
+  void drainQueue(threadId, userId);
+  return { queued: true };
+}
+
+export async function queueView(threadId: string): Promise<QueuedView[]> {
+  const rows = await db
+    .select({ id: schema.queuedMessages.id, text: schema.queuedMessages.text, images: schema.queuedMessages.images })
+    .from(schema.queuedMessages)
+    .where(eq(schema.queuedMessages.threadId, threadId))
+    .orderBy(asc(schema.queuedMessages.createdAt));
+  return rows.map((r) => ({ id: r.id, text: r.text, images: r.images.length }));
+}
+
+async function publishQueue(threadId: string) {
+  publish(threadId, { type: "queue", items: await queueView(threadId) });
+}
+
+/** Take queued messages off (one, or all); returns their text so the user can edit and resend it. */
+export async function unqueue(threadId: string, id?: string): Promise<string[]> {
+  const removed = await db
+    .delete(schema.queuedMessages)
+    .where(id ? and(eq(schema.queuedMessages.threadId, threadId), eq(schema.queuedMessages.id, id)) : eq(schema.queuedMessages.threadId, threadId))
+    .returning({ text: schema.queuedMessages.text, createdAt: schema.queuedMessages.createdAt });
+  if (removed.length) await publishQueue(threadId);
+  return removed.sort((a, b) => +a.createdAt - +b.createdAt).map((r) => r.text);
+}
+
+/** When the chat is idle, run the oldest queued message. A failed run leaves the queue for the user to decide. */
+async function drainQueue(threadId: string, userId: string) {
+  try {
+    const [next] = await db
+      .select({ id: schema.queuedMessages.id })
+      .from(schema.queuedMessages)
+      .where(eq(schema.queuedMessages.threadId, threadId))
+      .orderBy(asc(schema.queuedMessages.createdAt))
+      .limit(1);
+    if (!next) return;
+    const thread = await claim(threadId, userId, ["idle"]);
+    if (!thread) return;
+    const [msg] = await db.delete(schema.queuedMessages).where(eq(schema.queuedMessages.id, next.id)).returning();
+    await publishQueue(threadId);
+    if (!msg) {
+      // Removed by the user in the meantime: hand the chat back.
+      await setStatus(threadId, "idle", null);
+      return void drainQueue(threadId, userId);
+    }
+    await runMessage(thread, msg.text, msg.images);
+  } catch (err) {
+    console.error(`[queue ${threadId}]`, err);
+  }
+}
+
+async function runMessage(thread: ThreadRow, text: string, images: Images) {
+  const threadId = thread.id;
   if (thread.title === "New chat") {
     const title = text.replace(/\s+/g, " ").trim().slice(0, 60);
     await db.update(schema.threads).set({ title }).where(eq(schema.threads.id, threadId));

@@ -249,6 +249,21 @@ export const threads = pgTable(
   (t) => [index("threads_user_idx").on(t.userId, t.updatedAt)],
 );
 
+/** Messages the user sent while the chat was busy; each one starts the next run, oldest first. */
+export const queuedMessages = pgTable(
+  "queued_messages",
+  {
+    id: id(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    images: jsonb("images").$type<Array<{ mediaType: string; data: string }>>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index("queued_messages_thread_idx").on(t.threadId, t.createdAt)],
+);
+
 /** Provider-native conversation history (Anthropic MessageParam or OpenAI ChatCompletionMessageParam). */
 export const messages = pgTable(
   "messages",

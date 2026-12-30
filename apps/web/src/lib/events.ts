@@ -36,7 +36,15 @@ export type RunEvent =
   | { type: "tool_call"; call: ToolCallView }
   | { type: "command_output"; toolCallId: string; stream: "stdout" | "stderr"; data: string }
   | { type: "status"; status: ThreadStatus; error?: string | null }
-  | { type: "notice"; text: string };
+  | { type: "notice"; text: string }
+  /** Messages waiting for the current run to finish. */
+  | { type: "queue"; items: QueuedView[] };
+
+export interface QueuedView {
+  id: string;
+  text: string;
+  images: number;
+}
 
 export const TOOL_LABELS: Record<string, string> = {
   list_files: "List files",
