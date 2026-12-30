@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/server/auth";
 import { ApiError, body, route, type Ctx } from "@/lib/server/http";
-import { startRun } from "@/lib/server/agent/runner";
+import { sendOrQueue } from "@/lib/server/agent/runner";
 import { findSecrets, redactSecrets } from "@/lib/secret-scan";
 import { saveSecret } from "@/lib/server/user-secrets";
 
@@ -13,7 +13,8 @@ const Image = z.object({
 });
 
 /**
- * Starts a background run. Progress arrives on GET /api/threads/:id/events.
+ * Starts a background run, or queues the message if the chat is busy (it runs when the current run finishes).
+ * Progress arrives on GET /api/threads/:id/events.
  * Keys, tokens and passwords in the text are saved as encrypted secrets and replaced by their names before the model
  * sees the message, unless keepSecrets is set (the user chose "send as is").
  */
@@ -39,6 +40,6 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       text += `\n\n(Saved privately as secret${found.length > 1 ? "s" : ""} ${found.map((s) => `$${s.name}`).join(", ")}: available as environment variables in project commands. Never print or echo the value.)`;
     }
   }
-  await startRun(user.id, id, text || "(see the attached image)", images);
-  return NextResponse.json({ ok: true, secretsSaved: saved }, { status: 202 });
+  const { queued } = await sendOrQueue(user.id, id, text || "(see the attached image)", images);
+  return NextResponse.json({ ok: true, queued, secretsSaved: saved }, { status: 202 });
 });

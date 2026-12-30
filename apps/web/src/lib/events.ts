@@ -36,7 +36,15 @@ export type RunEvent =
   | { type: "tool_call"; call: ToolCallView }
   | { type: "command_output"; toolCallId: string; stream: "stdout" | "stderr"; data: string }
   | { type: "status"; status: ThreadStatus; error?: string | null }
-  | { type: "notice"; text: string };
+  | { type: "notice"; text: string }
+  /** Messages waiting for the current run to finish. */
+  | { type: "queue"; items: QueuedView[] };
+
+export interface QueuedView {
+  id: string;
+  text: string;
+  images: number;
+}
 
 export const TOOL_LABELS: Record<string, string> = {
   list_files: "List files",
@@ -58,6 +66,7 @@ export const TOOL_LABELS: Record<string, string> = {
   remember: "Remember",
   forget: "Forget",
   read_webpage: "Read page",
+  browser: "Browser",
   generate_image: "Make image",
   generate_video: "Make video",
   request_secret: "Ask for a key",
@@ -111,6 +120,14 @@ export function toolTitle(name: string, input: unknown): string {
       return `Remember: ${s("text").slice(0, 80)}`;
     case "forget":
       return "Forget a note";
+    case "browser": {
+      const a = s("action");
+      if (a === "open") return `Browser: open ${s("url").replace(/^https?:\/\//, "").slice(0, 70)}`;
+      if (a === "fill" || a === "type") return `Browser: type "${s("text").slice(0, 50)}"`;
+      if (a === "click") return `Browser: click ${s("ref")}`;
+      if (a === "press") return `Browser: press ${s("key")}`;
+      return `Browser: ${a}`;
+    }
     case "read_webpage":
       return `Read ${s("url").replace(/^https?:\/\//, "").slice(0, 70)}`;
     case "generate_image":
