@@ -11,7 +11,7 @@ from .markets import MARKET_ANALYZE, MARKET_QUOTE, PAPER_CLOSE, PAPER_PORTFOLIO,
 from .openclaw import OPENCLAW_BROWSE
 from .stocks import STOCK_ANALYZE, STOCK_FILTER, STOCK_SCREEN
 from .outbound import SEND_EMAIL, SEND_SMS, execute_action
-from .relaydock import RELAYDOCK_CONNECTIONS, RELAYDOCK_TOOLS, RELAYDOCK_USE
+from .relaydock import RELAYDOCK_BROWSE, RELAYDOCK_CONNECTIONS, RELAYDOCK_TOOLS, RELAYDOCK_USE
 from .web import WEB_FETCH, WEB_SEARCH
 
 CATALOG: dict[str, Tool] = {
@@ -42,6 +42,7 @@ CATALOG: dict[str, Tool] = {
         CRM_EXPORT_CSV,
         RELAYDOCK_CONNECTIONS,
         RELAYDOCK_USE,
+        RELAYDOCK_BROWSE,
     )
 }
 

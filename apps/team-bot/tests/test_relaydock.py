@@ -143,3 +143,13 @@ def test_chat_keeps_working_when_the_owner_leaves(tmp_path):
     # The Manager saw the earlier turns once each, and the new message once (not duplicated).
     second = fake.calls[-1][1]
     assert [m.text for m in second] == ["find bakeries", "First answer.", "what did I ask?"]
+
+
+async def test_scout_browses_through_relaydock(bridge, tmp_path, team):
+    from salesbot.tools.relaydock import RELAYDOCK_BROWSE
+
+    team.settings = rd_settings(tmp_path)
+    assert "browse" in team.scout().tools
+    ctx = ToolContext(team.settings, team.store, "scout")
+    assert await RELAYDOCK_BROWSE.handler({"action": "open", "url": "https://example.com", "ref": ""}, ctx) == "ran browser"
+    assert bridge[-1]["body"] == {"tool": "browser", "input": {"action": "open", "url": "https://example.com"}, "approved": False}

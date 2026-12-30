@@ -47,7 +47,7 @@ export function clip(text: string, limit = MODEL_OUTPUT_LIMIT): string {
   return `${text.slice(0, head)}\n\n[... ${text.length - limit} characters omitted ...]\n\n${text.slice(-tail)}`;
 }
 
-function zodTool<S extends z.ZodType>(def: {
+export function zodTool<S extends z.ZodType>(def: {
   name: string;
   description: string;
   schema: S;

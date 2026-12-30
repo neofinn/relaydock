@@ -1,5 +1,6 @@
 # Images for RelayDock project environments.
-#   workspace (default): Node, Python, git, build tools, and Anthropic's open-source skills in /opt/skills.
+#   workspace (default): Node, Python, git, build tools, a browser for the assistant (agent-browser + Chromium), and
+#                        Anthropic's open-source skills in /opt/skills.
 #   mobile: workspace + Node 24, JDK 21, Android SDK, Capacitor/Expo CLIs, for building Android and iOS apps.
 #   studio: workspace + ffmpeg, Chromium, bun, uv and the video/marketing tools and skills (HyperFrames, reanimate,
 #           marketingskills, Agent Reach, last30days) at pinned versions, for making videos and marketing research.
@@ -7,11 +8,15 @@
 #                   docker build --target mobile -t relaydock/workspace-mobile:latest apps/env-gateway/workspace-image
 #                   docker build --target studio -t relaydock/workspace-studio:latest apps/env-gateway/workspace-image
 
+# agent-browser version for every image (declared per stage below too).
+ARG AGENT_BROWSER_VERSION=0.45.1
+
 FROM node:22-bookworm-slim AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client build-essential python3 python3-pip python3-venv \
       jq ripgrep less procps unzip xz-utils findutils coreutils \
+      chromium fonts-liberation fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable \
     && mkdir -p /workspace && chown 1000:1000 /workspace
@@ -36,6 +41,13 @@ RUN set -e; mkdir -p /opt/skills /tmp/as && cd /tmp/as \
          pypdf pdfplumber reportlab python-docx python-pptx openpyxl pandas pillow \
     && sh /opt/relaydock/skills-index.sh /opt/skills > /opt/skills/INDEX.md \
     && chmod -R a+rX /opt/skills
+
+# agent-browser (Apache 2.0, github.com/vercel-labs/agent-browser): the browser the assistant drives (open, read,
+# click, type, screenshot), on Debian's Chromium. Pinned; no download of its own Chrome.
+ARG AGENT_BROWSER_VERSION
+RUN npm install -g --prefix /usr/local --cache /tmp/npm-cache "agent-browser@${AGENT_BROWSER_VERSION}" && rm -rf /tmp/npm-cache \
+    && agent-browser --version
+ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium AGENT_BROWSER_ARGS=--no-sandbox,--disable-dev-shm-usage AGENT_BROWSER_NO_VERSION_CHECK=1
 
 # The base image already has user `node` with uid/gid 1000; environments run as 1000:1000.
 ENV HOME=/workspace NPM_CONFIG_PREFIX=/workspace/.npm-global PATH=/workspace/.npm-global/bin:$PATH
@@ -66,7 +78,10 @@ RUN corepack enable \
     && (yes | sdkmanager --licenses >/dev/null) \
     && sdkmanager --install "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" >/dev/null \
     && chown -R 1000:1000 $ANDROID_HOME
-RUN npm install -g --prefix /usr/local --cache /tmp/npm-cache @capacitor/cli eas-cli && rm -rf /tmp/npm-cache
+# Node 24 replaced /usr/local/lib/node_modules: put agent-browser back alongside the mobile CLIs.
+ARG AGENT_BROWSER_VERSION
+RUN npm install -g --prefix /usr/local --cache /tmp/npm-cache @capacitor/cli eas-cli "agent-browser@${AGENT_BROWSER_VERSION}" \
+    && rm -rf /tmp/npm-cache && agent-browser --version
 COPY MOBILE.md /opt/relaydock/MOBILE.md
 # Login shells (bash -l) reset PATH: keep the Android/Java tools on it there too.
 RUN printf 'export JAVA_HOME=%s ANDROID_HOME=%s ANDROID_SDK_ROOT=%s\nexport PATH="%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$PATH" > /etc/profile.d/relaydock-mobile.sh

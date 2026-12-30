@@ -94,8 +94,8 @@ async def deliver(settings: Any, payload: dict[str, Any]) -> str:
 RELAYDOCK_CONNECTIONS = Tool(
     "relaydock_connections",
     "List what RelayDock offers as tools you can use with relaydock_use, with each tool's input schema: the owner's "
-    "APIs, MCP connectors and GitHub, the skills library (use_skill), memory notes (remember/forget), reading web "
-    "pages (read_webpage), and making images and videos (generate_image/generate_video).",
+    "APIs, MCP connectors and GitHub, the skills library (use_skill), a real browser (browser), memory notes "
+    "(remember/forget), reading web pages (read_webpage), and making images and videos (generate_image/generate_video).",
     schema({"query": string("Optional words to filter by, e.g. 'dns' or 'github issues'")}),
     _connections,
 )
@@ -113,5 +113,34 @@ RELAYDOCK_USE = Tool(
     ),
     _use,
 )
+
+
+
+async def _browse(args: dict[str, Any], ctx: ToolContext) -> str:
+    browser_input = {k: v for k, v in args.items() if v not in (None, "")}
+    return await _use({"tool": "browser", "input": browser_input}, ctx)
+
+
+RELAYDOCK_BROWSE = Tool(
+    "browse",
+    "A real web browser (Chrome) in RelayDock, for sites that need JavaScript or several steps: directories, listings, "
+    "maps, search pages. open a url, then use the refs in the returned snapshot (e.g. e12): read gives the page's text, "
+    "scroll and back move around, screenshot shows the page to the owner, close ends it. click, fill, type, press and "
+    "select act on the site and wait for the owner's approval, so prefer opening links' URLs directly.",
+    schema(
+        {
+            "action": {"type": "string", "enum": ["open", "snapshot", "read", "scroll", "back", "screenshot", "close",
+                                                  "click", "fill", "type", "press", "select"]},
+            "url": string("For open: the page address"),
+            "ref": string("For click/fill/type/select: the element ref from the snapshot, e.g. e12"),
+            "text": string("For fill/type: the text; for select: the option"),
+            "key": string("For press: Enter, Tab, Escape…"),
+            "direction": {"type": "string", "enum": ["up", "down"]},
+        },
+        ["action"],
+    ),
+    _browse,
+)
+
 
 RELAYDOCK_TOOLS = [RELAYDOCK_CONNECTIONS, RELAYDOCK_USE]

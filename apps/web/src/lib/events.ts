@@ -58,6 +58,7 @@ export const TOOL_LABELS: Record<string, string> = {
   remember: "Remember",
   forget: "Forget",
   read_webpage: "Read page",
+  browser: "Browser",
   generate_image: "Make image",
   generate_video: "Make video",
   request_secret: "Ask for a key",
@@ -111,6 +112,14 @@ export function toolTitle(name: string, input: unknown): string {
       return `Remember: ${s("text").slice(0, 80)}`;
     case "forget":
       return "Forget a note";
+    case "browser": {
+      const a = s("action");
+      if (a === "open") return `Browser: open ${s("url").replace(/^https?:\/\//, "").slice(0, 70)}`;
+      if (a === "fill" || a === "type") return `Browser: type "${s("text").slice(0, 50)}"`;
+      if (a === "click") return `Browser: click ${s("ref")}`;
+      if (a === "press") return `Browser: press ${s("key")}`;
+      return `Browser: ${a}`;
+    }
     case "read_webpage":
       return `Read ${s("url").replace(/^https?:\/\//, "").slice(0, 70)}`;
     case "generate_image":
