@@ -1,5 +1,7 @@
 import { isChatModel } from "@/lib/models";
 import { mediaSources } from "../media";
+import { listMemories } from "../memory";
+import { webToolsAvailable } from "./providers/anthropic";
 import "server-only";
 import { secretEnv } from "../user-secrets";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -15,7 +17,7 @@ import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
 import { autoApproveWrites } from "./auto-approve";
-import { apiTools, environmentTools, mediaTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
+import { apiTools, environmentTools, mediaTools, memoryTools, webpageTools, githubTools, mcpTools, serverTools, skillTools, secretTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
 import { historyFor, withoutThinking } from "./history";
@@ -109,10 +111,21 @@ function systemPrompt(opts: {
   server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null;
   secrets?: string[];
   media?: { image: boolean; video: boolean };
+  /** "search": Anthropic web search + fetch; "read": the read_webpage tool only. */
+  web?: "search" | "read";
+  memories?: Array<{ id: string; text: string }>;
 }) {
   const media = opts.media;
   const lines = [
-    "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
+    "You are RelayDock, a highly capable AI assistant running on the user's own server: for coding, research, writing, analysis, planning, business and everyday questions.",
+    `Today's date is ${new Date().toISOString().slice(0, 10)}. Your training data has a cutoff, so for anything recent, fast-changing (prices, versions, news, laws) or that you're unsure of, check before answering instead of guessing.`,
+    "",
+    "How to help well:",
+    "- Work out what the user actually needs, including the goal behind the question, and answer that. If a request is ambiguous in a way that changes the answer, ask one short question; otherwise make a sensible assumption, say it, and go ahead.",
+    "- Think problems through and be accurate: reason step by step on hard questions, check your work, and say plainly when you don't know or aren't sure. Never invent facts, links, numbers or quotes.",
+    "- Use your tools proactively: look things up, read the pages and files involved, run the code, and verify results rather than telling the user to do it.",
+    "- Give complete, genuinely useful answers with specifics (names, numbers, commands, examples). Match length to the question: a line for a simple one, a well-organised answer for a complex one. Have opinions when asked for a recommendation, and explain the trade-offs.",
+    "- The user is usually on an iPhone: use short paragraphs, headings and lists, keep tables narrow, and keep code lines short. Reply in the language the user writes in.",
     "",
     "How actions work:",
     "- Read-only tools run immediately. Tools that write files, run non-read-only commands, push code, or change external systems pause for the user's approval in the app, unless the project below says it works on its own.",
@@ -199,6 +212,18 @@ function systemPrompt(opts: {
       "- Only edit photos of real people in ways the person (or a child's parent) would welcome; never sexual, humiliating or deceptive images of real people.",
     );
   }
+  if (opts.web === "search")
+    lines.push("", "Web: web_search finds current information and web_fetch reads a page (a link the user gave, or a search result). Search whenever the answer depends on recent or specific facts, and cite the pages you used.");
+  else if (opts.web === "read")
+    lines.push("", "Web: read_webpage reads a public page (links the user shares, documentation, articles). You can't run a web search with this model; say so if one is needed and suggest a likely source to read.");
+  lines.push(
+    "",
+    "Memory: you can save lasting facts about the user with remember (and delete them with forget); they appear here in every chat. Save things that will help later (who they are, their business and projects, preferences, standing instructions), not one-off details or secrets. Mention briefly when you save something.",
+  );
+  if (opts.memories?.length) {
+    lines.push("What you remember about the user (from earlier chats; each note's id is in brackets):");
+    for (const m of opts.memories) lines.push(`- [${m.id}] ${m.text}`);
+  } else lines.push("You don't have any notes about the user yet.");
   return lines.join("\n");
 }
 
@@ -269,6 +294,9 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
     }
   }
   specs.push(...secretTools(Object.keys(secrets)));
+  specs.push(...memoryTools(thread.userId));
+  const web: "search" | "read" = kind === "anthropic" && webToolsAvailable(pc.baseUrl) ? "search" : "read";
+  specs.push(...webpageTools()); // the Claude provider swaps it for Anthropic's web fetch where that works
   if (thread.kind !== "technician") specs.push(...mediaTools(thread.userId, thread.id, await mediaSources(thread.userId).catch(() => [])));
   if (ghToken) specs.push(...githubTools(ghToken));
   const apis = await listApiConnections(thread.userId, true);
@@ -293,6 +321,8 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
       server,
       secrets: Object.keys(secrets),
       media: { image: specs.some((s) => s.name === "generate_image"), video: specs.some((s) => s.name === "generate_video") },
+      web,
+      memories: await listMemories(thread.userId),
     }),
     signal,
     emit,

@@ -11,6 +11,7 @@ import { Connectors } from "@/components/settings/Connectors";
 import { Servers } from "@/components/settings/Servers";
 import { GithubSettings } from "@/components/settings/GithubSettings";
 import { Secrets } from "@/components/settings/Secrets";
+import { Memory } from "@/components/settings/Memory";
 import { SectionHead } from "@/components/settings/Row";
 
 function Account() {
@@ -34,6 +35,7 @@ const SECTIONS: Record<string, { title: string; body: () => React.ReactNode }> =
   apis: { title: "APIs", body: () => <ApiConnections /> },
   connectors: { title: "MCP connectors", body: () => <Connectors /> },
   secrets: { title: "Keys & secrets", body: () => <Secrets /> },
+  memory: { title: "Memory", body: () => <Memory /> },
   github: { title: "GitHub", body: () => <GithubSettings /> },
   servers: { title: "Servers", body: () => <Servers /> },
   people: { title: "People", body: () => <section className="space-y-2"><SectionHead title="People" /><People /></section> },

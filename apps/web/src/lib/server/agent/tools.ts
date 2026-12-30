@@ -10,6 +10,9 @@ import { classifyCommand, classifyHostCommand } from "./risk";
 import { callApi, readDocs, type ApiConnection } from "../api-connections";
 import { skillCommand } from "./skills";
 import { scrub } from "../user-secrets";
+import { addMemory, deleteMemory } from "../memory";
+import { assertSafeOutboundUrl } from "../url-guard";
+import { htmlToText } from "@/lib/html-text";
 import { generateImages, generateVideo, pickSource, type MediaSource, type SavedMedia } from "../media";
 
 export interface ToolOutput {
@@ -686,4 +689,65 @@ export function mediaTools(userId: string, threadId: string, sources: MediaSourc
     );
   }
   return specs;
+}
+
+/** remember / forget: notes about the user that every chat reads. */
+export function memoryTools(userId: string): ToolSpec[] {
+  return [
+    zodTool({
+      name: "remember",
+      description:
+        "Save a short note about the user that you'll see in every future chat: their name, job, preferences, projects, how they like answers, standing instructions. " +
+        "Use it when they tell you something lasting about themselves or ask you to remember something. One fact per note, written in the third person. Never save keys, passwords or other secrets.",
+      schema: z.object({ text: z.string().min(1).max(500).describe("e.g. 'Runs a bakery in Pune; prefers answers in short bullet points'") }),
+      classify: () => ({ risk: "read", autoApprove: true }),
+      run: async (i, ctx) => {
+        if (/\b(sk-|ghp_|xox[bp]-|AKIA)[A-Za-z0-9_-]{8,}|password\s*[:=]/i.test(i.text)) return { content: "Not saved: it looks like a secret.", isError: true };
+        try {
+          const m = await addMemory(ctx.userId, i.text);
+          return { content: `Remembered (id ${m.id}).` };
+        } catch (e) {
+          return { content: (e as Error).message, isError: true };
+        }
+      },
+    }),
+    zodTool({
+      name: "forget",
+      description: "Delete a saved note about the user (by the id shown in your memory list), when they ask you to forget it or it's out of date.",
+      schema: z.object({ id: z.string().uuid() }),
+      classify: () => ({ risk: "read", autoApprove: true }),
+      run: async (i, ctx) => ((await deleteMemory(ctx.userId, i.id)) ? { content: "Forgotten." } : { content: "No such note.", isError: true }),
+    }),
+  ];
+}
+
+/** read_webpage: for APIs without Anthropic's web fetch (other providers, or proxies that refuse server tools). */
+export function webpageTools(): ToolSpec[] {
+  return [
+    zodTool({
+      name: "read_webpage",
+      description:
+        "Read a public web page or file (HTML, text, JSON, Markdown) and get its text. Use it for links the user shares, docs, articles and anything you need to check rather than guess.",
+      schema: z.object({ url: z.string().url() }),
+      classify: () => ({ risk: "read", autoApprove: true }),
+      run: async (i, ctx) => {
+        try {
+          const url = await assertSafeOutboundUrl(i.url);
+          const r = await fetch(url, {
+            headers: { "user-agent": "Mozilla/5.0 (compatible; RelayDock assistant)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
+            redirect: "follow",
+            signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(30_000)]),
+          });
+          if (r.redirected) await assertSafeOutboundUrl(r.url);
+          const type = r.headers.get("content-type") ?? "";
+          if (!/text|json|xml|markdown|javascript/i.test(type)) return { content: `${r.status}: ${type || "unknown type"} — not a text page.`, isError: true };
+          const raw = (await r.text()).slice(0, 2_000_000);
+          const text = /html/i.test(type) ? htmlToText(raw) : raw;
+          return { content: clip(`${r.status} ${r.url}\n\n${text}`), isError: !r.ok };
+        } catch (e) {
+          return { content: `Couldn't read ${i.url}: ${(e as Error).message}`, isError: true };
+        }
+      },
+    }),
+  ];
 }

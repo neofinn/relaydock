@@ -55,6 +55,9 @@ export const TOOL_LABELS: Record<string, string> = {
   api_docs: "Read API docs",
   api_request: "API request",
   show_file: "Show file",
+  remember: "Remember",
+  forget: "Forget",
+  read_webpage: "Read page",
   generate_image: "Make image",
   generate_video: "Make video",
   request_secret: "Ask for a key",
@@ -104,6 +107,12 @@ export function toolTitle(name: string, input: unknown): string {
       return `List ${s("path") || "."}`;
     case "show_file":
       return `Show ${s("path")}`;
+    case "remember":
+      return `Remember: ${s("text").slice(0, 80)}`;
+    case "forget":
+      return "Forget a note";
+    case "read_webpage":
+      return `Read ${s("url").replace(/^https?:\/\//, "").slice(0, 70)}`;
     case "generate_image":
     case "generate_video":
       return `${TOOL_LABELS[name]}${s("model") ? ` · ${s("model")}` : ""}: ${s("prompt").slice(0, 80)}`;
