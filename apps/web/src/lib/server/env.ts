@@ -49,6 +49,11 @@ export const env = {
     const secret = process.env.RD_TEAMBOT_SECRET ?? "";
     return secret.length >= 32 ? { url: (url || "http://team-bot:8000").replace(/\/$/, ""), secret } : undefined;
   },
+  /** The OpenClaw agent bundled with RelayDock calls /api/openclaw/v1 with this key to think with the owner's model. */
+  get openclaw() {
+    const secret = process.env.RD_OPENCLAW_SECRET ?? "";
+    return secret.length >= 32 ? { secret } : undefined;
+  },
   get githubClientId() {
     return process.env.GITHUB_CLIENT_ID || undefined;
   },

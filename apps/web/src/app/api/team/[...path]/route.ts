@@ -23,6 +23,8 @@ async function forward(req: Request, ctx: { params: Promise<{ path: string[] }> 
       headers: {
         authorization: `Bearer ${tb.secret}`,
         "x-relaydock-user": user.id,
+        // Only the owner's team gets the OpenClaw agent bundled with RelayDock.
+        ...(user.isOwner ? { "x-relaydock-owner": "1" } : {}),
         ...(hasBody ? { "content-type": req.headers.get("content-type") ?? "application/json" } : {}),
       },
       body: hasBody ? await req.arrayBuffer() : undefined,

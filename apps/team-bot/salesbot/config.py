@@ -97,6 +97,9 @@ class Settings:
     openclaw_token: str = ""
     openclaw_agent: str = "main"
     openclaw_timeout: int = 300
+    # The OpenClaw bundled with RelayDock (set by RelayDock's deploy): on the private network, so it's exempt from
+    # the private-address check; only the owner's team gets it.
+    openclaw_trusted_url: str = ""
 
     # Web app: a shared access token is required unless bound to localhost.
     web_token: str = ""
@@ -155,6 +158,7 @@ class Settings:
             openclaw_token=_env("OPENCLAW_TOKEN"),
             openclaw_agent=_env("OPENCLAW_AGENT", cls.openclaw_agent),
             openclaw_timeout=int(_env("OPENCLAW_TIMEOUT", "300")),
+            openclaw_trusted_url=_env("OPENCLAW_URL"),
             web_token=_env("SALESBOT_WEB_TOKEN"),
             web_host=_env("SALESBOT_WEB_HOST", cls.web_host),
             web_port=int(_env("PORT", _env("SALESBOT_WEB_PORT", "8000"))),

@@ -1,0 +1,31 @@
+{
+  "gateway": {
+    "mode": "local",
+    "bind": "lan",
+    "auth": { "mode": "token" },
+    "http": { "endpoints": { "chatCompletions": { "enabled": true } } }
+  },
+  "agents": {
+    "defaults": { "model": { "primary": "relaydock/default" } }
+  },
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "relaydock": {
+        "baseUrl": "http://web:3000/api/openclaw/v1",
+        "apiKey": "${RD_OPENCLAW_SECRET}",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "default",
+            "name": "RelayDock default model",
+            "reasoning": true,
+            "input": ["text", "image"],
+            "contextWindow": 200000,
+            "maxTokens": 32000
+          }
+        ]
+      }
+    }
+  }
+}

@@ -14,6 +14,13 @@ if ! grep -q '^RD_TEAMBOT_SECRET=.\+' .env; then
   sed -i '/^RD_TEAMBOT_SECRET=/d' .env
   printf '\nRD_TEAMBOT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
 fi
+# The bundled OpenClaw: its Gateway token (the team bot uses it) and the key it calls RelayDock's model with.
+for k in OPENCLAW_GATEWAY_TOKEN RD_OPENCLAW_SECRET; do
+  if ! grep -q "^$k=.\+" .env; then
+    sed -i "/^$k=/d" .env
+    printf '\n%s=%s\n' "$k" "$(openssl rand -hex 32)" >> .env
+  fi
+done
 if from_source; then
   git -C ../.. pull --ff-only
   compose up -d --build
@@ -26,6 +33,8 @@ else
   fi
   # shellcheck disable=SC2046
   pull_images env-gateway workspace team-bot $(profile_images)
+  # OpenClaw comes from its own project's registry (about 4 GB the first time).
+  compose pull -q openclaw >/dev/null 2>&1 || echo "  couldn't update OpenClaw's image; keeping the current one"
   compose up -d --remove-orphans
 fi
 docker image prune -f >/dev/null

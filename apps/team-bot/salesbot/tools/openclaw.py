@@ -34,7 +34,7 @@ async def openclaw_chat(s: Any, messages: list[dict[str, Any]], user: str, limit
     """One turn with the owner's OpenClaw agent (OpenAI-style messages); raises ToolError with a plain reason."""
     if not connected(s):
         raise ToolError("OpenClaw is not connected (set the OpenClaw Gateway URL and token in Connections).")
-    if s.block_private_urls:
+    if s.block_private_urls and not (s.openclaw_trusted_url and s.openclaw_url == s.openclaw_trusted_url):
         await _check_public_url(s.openclaw_url)
     # The Gateway keeps one session per "user".
     body = {"model": f"openclaw:{s.openclaw_agent or 'main'}", "messages": messages, "user": user}

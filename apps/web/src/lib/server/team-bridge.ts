@@ -105,6 +105,8 @@ export function nativeHistory(messages: NeutralMessage[], kind: ProviderKind, ke
 export async function teamComplete(
   userId: string,
   b: { model?: string | null; system: string; messages: NeutralMessage[]; tools: { name: string; description: string; parameters: Record<string, unknown> }[] },
+  /** Called with each piece of the reply as the model writes it. */
+  onText?: (text: string) => void,
 ) {
   // The team bot adds "?effort=high" to the model it asks for when the owner picked an effort for that chat.
   const { ref, effort } = splitEffort(b.model);
@@ -122,7 +124,9 @@ export async function teamComplete(
     history: nativeHistory(b.messages, kind, key),
     tools: b.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })),
     signal: AbortSignal.timeout(10 * 60_000),
-    emit: () => {},
+    emit: (e) => {
+      if (onText && e.type === "text_delta") onText(e.text);
+    },
   });
   const text = displayFor(kind)(turn.assistant).text;
   if (turn.stop === "refusal") return { ok: false as const, error: turn.stopDetail ?? "The model refused this request." };

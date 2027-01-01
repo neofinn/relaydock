@@ -71,6 +71,13 @@ if ! grep -q '^RD_TEAMBOT_SECRET=.\+' .env; then
   sed -i '/^RD_TEAMBOT_SECRET=/d' .env
   printf '\nRD_TEAMBOT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
 fi
+# The bundled OpenClaw: its Gateway token (the team bot uses it) and the key it calls RelayDock's model with.
+for k in OPENCLAW_GATEWAY_TOKEN RD_OPENCLAW_SECRET; do
+  if ! grep -q "^$k=.\+" .env; then
+    sed -i "/^$k=/d" .env
+    printf '\n%s=%s\n' "$k" "$(openssl rand -hex 32)" >> .env
+  fi
+done
 set -a; . ./.env; set +a
 BUNDLED=0; case ",${COMPOSE_PROFILES:-}," in *,bundled-proxy,*) BUNDLED=1 ;; esac
 WEB_PORT=${WEB_PORT:-3100}

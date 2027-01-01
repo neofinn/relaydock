@@ -28,7 +28,13 @@ log = logging.getLogger(__name__)
 USER_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-def user_settings(base: Settings, user: str) -> Settings:
+def user_settings(base: Settings, user: str, owner: bool = False) -> Settings:
+    bundled = {}
+    if not owner and base.openclaw_trusted_url:
+        # The OpenClaw bundled with RelayDock is the owner's agent: other members bring their own.
+        bundled = {"openclaw_trusted_url": ""}
+        if base.openclaw_url == base.openclaw_trusted_url:
+            bundled |= {"openclaw_url": "", "openclaw_token": ""}
     s = dataclasses.replace(
         base,
         data_dir=os.path.join(base.data_dir, "users", user),
@@ -36,6 +42,7 @@ def user_settings(base: Settings, user: str) -> Settings:
         web_token="",  # RelayDock is the front door
         # Users bring their own OpenClaw address: keep it off the server's private network.
         block_private_urls=os.environ.get("TEAMBOT_ALLOW_PRIVATE_URLS", "") != "1",
+        **bundled,
     )
     if base.default_model_auto:
         s.default_model = pick_default_model(s)
@@ -53,12 +60,12 @@ class RelayDockTeams:
         self.teams: dict[str, Team] = {}
         self.lock = asyncio.Lock()
 
-    async def app_for(self, user: str) -> Any:
+    async def app_for(self, user: str, owner: bool = False) -> Any:
         if user in self.apps:
             return self.apps[user]
         async with self.lock:
             if user not in self.apps:
-                settings = user_settings(self.base, user)
+                settings = user_settings(self.base, user, owner)
                 os.makedirs(settings.data_dir, exist_ok=True)
                 team = Team(settings, Store(os.path.join(settings.data_dir, "salesbot.db")), LLMGateway(settings))
                 await team.store.open()
@@ -89,7 +96,7 @@ class RelayDockTeams:
         user = headers.get("x-relaydock-user", "").lower()
         if not USER_RE.match(user):
             return await _json(send, 400, {"detail": "Missing user"})
-        app = await self.app_for(user)
+        app = await self.app_for(user, headers.get("x-relaydock-owner") == "1")
         await app(scope, receive, send)
 
 
