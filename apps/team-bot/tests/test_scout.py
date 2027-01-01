@@ -47,3 +47,27 @@ def test_relaydock_teams_block_private_addresses(tmp_path, monkeypatch):
     assert user_settings(base, "11111111-1111-4111-8111-111111111111").block_private_urls is True
     monkeypatch.setenv("TEAMBOT_ALLOW_PRIVATE_URLS", "1")
     assert user_settings(base, "11111111-1111-4111-8111-111111111111").block_private_urls is False
+
+
+async def test_bundled_openclaw_is_the_owners_and_reachable_on_the_private_network(tmp_path, monkeypatch):
+    monkeypatch.delenv("TEAMBOT_ALLOW_PRIVATE_URLS", raising=False)
+    base = Settings(data_dir=str(tmp_path), relaydock_url="http://web:3000", relaydock_secret="s",
+                    openclaw_url="http://openclaw:18789", openclaw_token="gw", openclaw_trusted_url="http://openclaw:18789")
+    member = user_settings(base, "22222222-2222-4222-8222-222222222222")
+    assert (member.openclaw_url, member.openclaw_token, member.openclaw_trusted_url) == ("", "", "")
+    owner = user_settings(base, "11111111-1111-4111-8111-111111111111", owner=True)
+    assert owner.openclaw_url == "http://openclaw:18789" and owner.block_private_urls
+
+    seen = {}
+
+    async def fake_post(self, url, json=None, headers=None):
+        seen["url"] = url
+        return httpx.Response(200, json={"choices": [{"message": {"content": "found it"}}]}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    out = await CATALOG["openclaw_browse"].handler({"task": "x"}, ToolContext(owner, None, "scout"))
+    assert out == "found it" and seen["url"] == "http://openclaw:18789/v1/chat/completions"
+    # Another private address the owner types in is still refused.
+    owner.openclaw_url = "http://10.0.0.5:18789"
+    with pytest.raises(ToolError, match="private"):
+        await CATALOG["openclaw_browse"].handler({"task": "x"}, ToolContext(owner, None, "scout"))

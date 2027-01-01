@@ -1,6 +1,6 @@
 ---
 name: openclaw
-description: OpenClaw, the open-source personal AI agent with its own browser (MIT). Use to install OpenClaw on the user's server with Docker, enable its OpenAI-compatible endpoint, and connect it to the RelayDock Team so the Scout can browse with it.
+description: OpenClaw, the open-source personal AI agent with its own browser (MIT). RelayDock bundles it (the "openclaw" service, thinking with the owner's RelayDock model); use to check or fix that service, or to install a separate OpenClaw on another machine.
 ---
 # OpenClaw: a personal AI agent with a real browser
 
@@ -9,7 +9,21 @@ description: OpenClaw, the open-source personal AI agent with its own browser (M
 - A Gateway (one process, port 18789) runs the agent, its tools and a browser. The RelayDock Team's Scout sends it
   research tasks through the Gateway's OpenAI-compatible endpoint (`POST /v1/chat/completions`).
 
-## Install on the server (the technician does this, about 10 commands)
+## Bundled with RelayDock (the normal case)
+RelayDock on a server installed from deploy/hostinger runs OpenClaw itself: the `openclaw` service in
+/opt/relaydock/docker-compose.yml. Don't install another copy there.
+- It thinks with the owner's default RelayDock model (Settings → Models): its config, /opt/relaydock/openclaw.json
+  (read-only, replaced by Update app), points it at `http://web:3000/api/openclaw/v1`. No model key is needed.
+- The owner's Team uses it with no setup (Scout browsing, and "OpenClaw" in a team chat's Manager picker). Other
+  members don't get it.
+- Not published on the internet: only the team bot reaches it, on Docker's private network, with
+  `OPENCLAW_GATEWAY_TOKEN` from /opt/relaydock/.env (never print it).
+- Check: `cd /opt/relaydock && docker compose ps openclaw && docker compose logs --tail 40 openclaw`.
+  Restart: `docker compose up -d openclaw`. Its memory and files are in the `relaydock_openclaw_data` volume.
+- An older separate install in /opt/openclaw is no longer needed: `cd /opt/openclaw && docker compose down`
+  (ask the owner first; it keeps its files).
+
+## Install separately (another machine only, about 10 commands)
 Do it in this order; don't survey the server first. Needs Docker with Compose v2. The prebuilt image needs no build.
 
 ```sh

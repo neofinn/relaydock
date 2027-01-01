@@ -4,6 +4,8 @@
 #   web          Next.js PWA + API gateway                           (127.0.0.1:${WEB_PORT} only, for an existing proxy)
 #   db           PostgreSQL 16                                       (internal only)
 #   env-gateway  Docker Environment Gateway                          (internal only, holds the Docker socket)
+#   team-bot     the owner's team of AI bots                         (internal only)
+#   openclaw     the owner's OpenClaw agent with its own browser     (internal only, thinks with RelayDock's model)
 #   rd-p-*       one isolated container per project, created at runtime by env-gateway
 #
 # Usage (from this directory):  ./install.sh      — or see README.md for the manual steps.
@@ -62,6 +64,8 @@ services:
       # The team bot (Team in the menu) on the private network; it reaches back to web with the same secret.
       RELAYDOCK_TEAMBOT_URL: http://team-bot:8000
       RD_TEAMBOT_SECRET: ${RD_TEAMBOT_SECRET:-}
+      # The bundled OpenClaw calls /api/openclaw/v1 with this key to think with the owner's default model.
+      RD_OPENCLAW_SECRET: ${RD_OPENCLAW_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     ports:
@@ -122,6 +126,9 @@ services:
     environment:
       RELAYDOCK_URL: http://web:3000
       RD_TEAMBOT_SECRET: ${RD_TEAMBOT_SECRET:-}
+      # The owner's team uses the bundled OpenClaw (below) without any setup.
+      OPENCLAW_URL: http://openclaw:18789
+      OPENCLAW_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
     volumes:
       - teambot_data:/data
     networks: [edge, backend]
@@ -131,6 +138,36 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # OpenClaw (github.com/openclaw/openclaw, MIT): the owner's personal agent with a real browser. It thinks with the
+  # owner's default RelayDock model (openclaw.json points it at web's /api/openclaw/v1), so it needs no model key of
+  # its own. Not published: the team bot reaches it on the private network with OPENCLAW_GATEWAY_TOKEN.
+  openclaw:
+    image: ${OPENCLAW_IMAGE:-ghcr.io/openclaw/openclaw:latest-browser}
+    pull_policy: missing
+    restart: unless-stopped
+    depends_on: [web]
+    command: ["node", "dist/index.js", "gateway", "--bind", "lan", "--port", "18789"]
+    environment:
+      HOME: /home/node
+      OPENCLAW_HOME: /home/node
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
+      # RelayDock manages the config: changes come with Update app.
+      OPENCLAW_CONFIG_PATH: /run/relaydock/openclaw.json
+      OPENCLAW_CONFIG_READONLY: "1"
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      OPENCLAW_NO_AUTO_UPDATE: "1"
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      RD_OPENCLAW_SECRET: ${RD_OPENCLAW_SECRET:-}
+      TZ: ${OPENCLAW_TZ:-UTC}
+    volumes:
+      - ./openclaw.json:/run/relaydock/openclaw.json:ro
+      - openclaw_data:/home/node/.openclaw
+    cap_drop: [NET_RAW, NET_ADMIN]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    networks: [edge]
 
   # Builds the per-project environment image, then exits. env-gateway starts after it.
   workspace-image:
@@ -168,5 +205,6 @@ networks:
 volumes:
   pgdata: {}
   teambot_data: {}
+  openclaw_data: {}
   caddy_data: {}
   caddy_config: {}
