@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EFFORTS } from "@/lib/effort";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/server/db";
@@ -22,7 +23,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
     ? await db.select({ id: schema.projects.id, name: schema.projects.name, envState: schema.projects.envState }).from(schema.projects).where(eq(schema.projects.id, thread.projectId))
     : [];
   return NextResponse.json({
-    thread: { id: thread.id, title: thread.title, status: thread.status, lastError: thread.lastError, providerKind: thread.providerKind },
+    thread: { id: thread.id, title: thread.title, status: thread.status, lastError: thread.lastError, providerKind: thread.providerKind, effort: thread.effort },
     // The model this chat uses: one it picked, else its provider's default.
     provider: pc ? { ...pc, model: thread.model || pc.model } : null,
     project: project ?? null,
@@ -38,9 +39,16 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   await loadThread(user.id, id);
   const b = await body(
     req,
-    z.object({ title: z.string().min(1).max(120).optional(), providerConfigId: z.string().uuid().optional(), model: z.string().min(1).max(200).nullish() }),
+    z.object({
+      title: z.string().min(1).max(120).optional(),
+      providerConfigId: z.string().uuid().optional(),
+      model: z.string().min(1).max(200).nullish(),
+      effort: z.enum(EFFORTS).nullish(),
+    }),
   );
   if (b.title) await db.update(schema.threads).set({ title: b.title }).where(eq(schema.threads.id, id));
+  // null: back to the model connection's own setting.
+  if (b.effort !== undefined) await db.update(schema.threads).set({ effort: b.effort }).where(eq(schema.threads.id, id));
   // Another model for this chat: it carries on with the whole conversation.
   if (b.providerConfigId) await switchThreadProvider(user.id, id, b.providerConfigId, b.model);
   return NextResponse.json({ ok: true });

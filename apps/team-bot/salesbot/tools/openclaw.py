@@ -26,18 +26,18 @@ Use your browser and web tools to answer the task. Rules:
 Reply with your findings as plain text: short, structured, with sources."""
 
 
-async def _openclaw_browse(args: dict[str, Any], ctx: ToolContext) -> str:
-    s = ctx.settings
-    if not (s.openclaw_url and s.openclaw_token):
+def connected(s: Any) -> bool:
+    return bool(s.openclaw_url and s.openclaw_token)
+
+
+async def openclaw_chat(s: Any, messages: list[dict[str, Any]], user: str, limit: int = MAX_ANSWER_CHARS) -> str:
+    """One turn with the owner's OpenClaw agent (OpenAI-style messages); raises ToolError with a plain reason."""
+    if not connected(s):
         raise ToolError("OpenClaw is not connected (set the OpenClaw Gateway URL and token in Connections).")
     if s.block_private_urls:
         await _check_public_url(s.openclaw_url)
-    body = {
-        "model": f"openclaw:{s.openclaw_agent or 'main'}",
-        "messages": [{"role": "system", "content": BRIEF}, {"role": "user", "content": args["task"]}],
-        # The Gateway keeps one session per "user", so each bot gets its own browsing session.
-        "user": f"myops:{ctx.agent_name}",
-    }
+    # The Gateway keeps one session per "user".
+    body = {"model": f"openclaw:{s.openclaw_agent or 'main'}", "messages": messages, "user": user}
     try:
         async with httpx.AsyncClient(timeout=s.openclaw_timeout) as client:
             resp = await client.post(
@@ -59,9 +59,15 @@ async def _openclaw_browse(args: dict[str, Any], ctx: ToolContext) -> str:
         text = resp.json()["choices"][0]["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise ToolError("OpenClaw sent an unexpected reply.") from exc
-    if len(text) > MAX_ANSWER_CHARS:
-        text = text[:MAX_ANSWER_CHARS] + "\n[truncated]"
+    if len(text) > limit:
+        text = text[:limit] + "\n[truncated]"
     return text or "OpenClaw returned no answer."
+
+
+async def _openclaw_browse(args: dict[str, Any], ctx: ToolContext) -> str:
+    # Each bot gets its own browsing session.
+    return await openclaw_chat(ctx.settings, [{"role": "system", "content": BRIEF},
+                                              {"role": "user", "content": args["task"]}], f"myops:{ctx.agent_name}")
 
 
 OPENCLAW_BROWSE = Tool(

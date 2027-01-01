@@ -237,6 +237,8 @@ export const threads = pgTable(
     providerConfigId: uuid("provider_config_id").references(() => providerConfigs.id, { onDelete: "set null" }),
     /** A model of that provider picked for this chat; null means the provider's default model. */
     model: text("model"),
+    /** How hard the model thinks in this chat (low … max); null means the provider's own setting. */
+    effort: text("effort"),
     /** "technician": a chat about a server (gatewayId) with host command tools; "chat": everything else. */
     kind: text("kind").$type<"chat" | "technician">().notNull().default("chat"),
     gatewayId: uuid("gateway_id").references(() => gateways.id, { onDelete: "set null" }),

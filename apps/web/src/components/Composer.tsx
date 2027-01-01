@@ -5,6 +5,8 @@ import { api } from "@/lib/client/api";
 import { cx } from "./ui";
 import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "./Attach";
 import { ModelSelect, useProviderModels, type ModelChoice } from "./ModelSelect";
+import { EffortSelect } from "./EffortSelect";
+import type { Effort } from "@/lib/effort";
 
 
 /** What the message box sends: text, photos for the model, and whether to keep pasted keys as typed. */
@@ -15,9 +17,9 @@ export interface Outgoing {
 }
 
 /** Create a chat (optionally in a project) and send its first message. Returns the new chat's id. */
-export async function startChat(msg: Outgoing, opts: { providerConfigId?: string | null; model?: string | null; projectId?: string | null }) {
+export async function startChat(msg: Outgoing, opts: { providerConfigId?: string | null; model?: string | null; projectId?: string | null; effort?: Effort | "" | null }) {
   const { id } = await api<{ id: string }>("/api/threads", {
-    body: { providerConfigId: opts.providerConfigId || null, model: opts.model ?? null, projectId: opts.projectId ?? null },
+    body: { providerConfigId: opts.providerConfigId || null, model: opts.model ?? null, projectId: opts.projectId ?? null, effort: opts.effort || null },
   });
   await api(`/api/threads/${id}/messages`, {
     body: { text: msg.text, images: msg.images?.length ? msg.images : undefined, keepSecrets: msg.keepSecrets || undefined },
@@ -37,7 +39,7 @@ export function Composer({
   projectId,
 }: {
   placeholder: string;
-  onSend: (msg: Outgoing, choice: ModelChoice) => Promise<void>;
+  onSend: (msg: Outgoing, choice: ModelChoice & { effort?: Effort | "" }) => Promise<void>;
   footer?: ReactNode;
   autoFocus?: boolean;
   /** Files attached here go into this project's workspace. */
@@ -45,6 +47,7 @@ export function Composer({
 }) {
   const { providers } = useProviderModels();
   const [choice, setChoice] = useState<ModelChoice | null>(null);
+  const [effort, setEffort] = useState<Effort | "">("");
   const providerId = choice?.providerId ?? "";
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,7 +70,7 @@ export function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ ...msg, keepSecrets }, choice!);
+      await onSend({ ...msg, keepSecrets }, { ...choice!, effort });
       setText("");
       attach.clear();
     } catch (e) {
@@ -129,6 +132,7 @@ export function Composer({
             placeholder="Model"
             className="rounded-full px-2 py-1 text-[13px] text-zinc-400 active:bg-white/5"
           />
+          <EffortSelect value={effort} onChange={setEffort} className="rounded-full px-2 py-1 text-[13px] text-zinc-400 active:bg-white/5" />
           <span className="flex-1" />
           <button
             type="submit"

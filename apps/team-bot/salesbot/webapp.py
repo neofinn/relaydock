@@ -21,6 +21,7 @@ from fastapi import Body, Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
+from .tools.openclaw import connected as openclaw_connected
 from .agents import Team
 from .apps import AppSpec
 from .apps.icons import icon_png
@@ -62,6 +63,13 @@ class ChatIn(BaseModel):
     team: str = Field(default="", max_length=64)
     # Photos attached to this message; the Manager sees them with it (they aren't kept in the history).
     images: list[ImageIn] = Field(default_factory=list, max_length=4)
+
+
+class ChatModelIn(BaseModel):
+    team: str = Field(default="", max_length=64)
+    # '' = the default model, a RelayDock model ("relaydock:<api id>/<model>"), or "openclaw".
+    model: str | None = Field(default=None, max_length=300, pattern=r"^(|openclaw|relaydock(:[^?]+)?)$")
+    effort: str | None = Field(default=None, pattern=r"^(|low|medium|high|xhigh|max)$")
 
 
 class TeamIn(BaseModel):
@@ -268,6 +276,23 @@ def create_app(team: Team) -> FastAPI:
         images = [i.model_dump() for i in body.images]
         runs[chat_id] = asyncio.create_task(answer(text, chat_id, focus, images))
         return {"ok": True, "working": True}
+
+    @app.get("/api/chat/model", dependencies=api)
+    async def chat_model(team_name: str = Query(default="", alias="team", max_length=64)) -> dict[str, Any]:
+        chat_id, _ = await chat_for(team_name)
+        return {"model": await team.store.chat_model(chat_id), "effort": await team.store.chat_effort(chat_id),
+                "openclaw": openclaw_connected(team.settings)}
+
+    @app.post("/api/chat/model", dependencies=api)
+    async def set_chat_model(body: ChatModelIn) -> dict[str, Any]:
+        chat_id, _ = await chat_for(body.team)
+        if body.model == "openclaw" and not openclaw_connected(team.settings):
+            raise HTTPException(status_code=409, detail="Connect OpenClaw first: Team → Bots → Connections (Gateway URL and token).")
+        if body.model is not None:
+            await team.store.set_chat_model(chat_id, body.model)
+        if body.effort is not None:
+            await team.store.set_chat_effort(chat_id, body.effort)
+        return {"ok": True}
 
     @app.get("/api/chat/state", dependencies=api)
     async def chat_state(team_name: str = Query(default="", alias="team", max_length=64)) -> dict[str, Any]:

@@ -1,6 +1,10 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { MAX_INLINE_TEXT, TEXT_EXT, shrinkImage } from "./Attach";
+import { useProviderModels, type ProviderInfo } from "./ModelSelect";
+import { isChatModel } from "@/lib/models";
+import type { Effort } from "@/lib/effort";
+import { EffortSelect } from "./EffortSelect";
 import { api } from "@/lib/client/api";
 import { Markdown } from "@/components/Markdown";
 import { MediaCard } from "@/components/Artifact";
@@ -41,6 +45,8 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
   const [unanswered, setUnanswered] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [files, setFiles] = useState<TeamFile[]>([]);
+  const [brain, setBrain] = useState<{ model: string; effort: Effort | ""; openclaw: boolean } | null>(null);
+  const { providers } = useProviderModels();
   const picker = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const wasBusy = useRef(false);
@@ -86,6 +92,23 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs, busy]);
+
+  useEffect(() => {
+    const q = team ? `?team=${encodeURIComponent(team)}` : "";
+    t(`chat/model${q}`).then((r) => setBrain(r as { model: string; effort: Effort | ""; openclaw: boolean })).catch(() => setBrain(null));
+  }, [team]);
+
+  async function chooseBrain(change: { model?: string; effort?: Effort | "" }) {
+    const before = brain;
+    setBrain((b) => (b ? { ...b, ...change } : b));
+    try {
+      await t("chat/model", { method: "POST", body: { team, ...change } });
+      setErr(null);
+    } catch (er) {
+      setBrain(before);
+      setErr((er as Error).message);
+    }
+  }
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(e.target.files ?? []);
@@ -202,6 +225,13 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
           ))}
         </div>
       )}
+      {brain && (
+        <BrainSelect value={brain.model} openclaw={brain.openclaw} providers={providers ?? []} disabled={busy} onChange={(model) => void chooseBrain({ model })}>
+          {brain.model !== "openclaw" && (
+            <EffortSelect value={brain.effort} disabled={busy} onChange={(effort) => void chooseBrain({ effort })} className="rounded-full bg-white/10 px-2.5 py-1 text-zinc-100" />
+          )}
+        </BrainSelect>
+      )}
       <form onSubmit={send} className="flex items-end gap-2 border-t border-white/5 px-3 py-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
         <input ref={picker} type="file" multiple accept="image/*,text/*,.md,.csv,.tsv,.json,.yaml,.yml,.txt,.log,.py,.js,.ts,.sql" className="hidden" onChange={pick} />
         <button
@@ -236,5 +266,42 @@ export function TeamChat({ onActivity, team = "" }: { onActivity?: () => void; t
         </button>
       </form>
     </>
+  );
+}
+
+/**
+ * Who answers as this chat's Manager: a RelayDock model (the Manager with the whole team) or OpenClaw (the owner's
+ * own agent, answering with its own tools). Saved per chat.
+ */
+function BrainSelect({ value, openclaw, providers, disabled, onChange, children }: { value: string; openclaw: boolean; providers: ProviderInfo[]; disabled?: boolean; onChange: (v: string) => void; children?: ReactNode }) {
+  const label =
+    value === "openclaw" ? "OpenClaw" : value.startsWith("relaydock:") ? value.slice(value.indexOf("/") + 1) : "Default model";
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-white/5 px-4 pt-2 text-[13px] text-zinc-400">
+      <span>Manager:</span>
+      <label className="relative inline-flex min-w-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-zinc-100">
+        <span className="max-w-[14rem] truncate">{label}</span>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0"><path d="M6 9l6 6 6-6" /></svg>
+        <select aria-label="Manager model" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 w-full opacity-0">
+          <option value="">Default model (RelayDock)</option>
+          {providers.map((p) => {
+            const models = (p.models ?? []).filter(isChatModel);
+            const all = [p.model, ...models.filter((m) => m !== p.model).sort((a, b) => a.localeCompare(b))];
+            const current = value.startsWith(`relaydock:${p.id}/`) ? value.slice(`relaydock:${p.id}/`.length) : null;
+            if (current && !all.includes(current)) all.push(current);
+            return (
+              <optgroup key={p.id} label={p.label.split(" · ")[0] || p.label}>
+                {all.map((m) => <option key={m} value={`relaydock:${p.id}/${m}`}>{m}</option>)}
+              </optgroup>
+            );
+          })}
+          <optgroup label="Agent">
+            <option value="openclaw" disabled={!openclaw}>{openclaw ? "OpenClaw (its own tools and browser)" : "OpenClaw (connect it in Team → Bots)"}</option>
+          </optgroup>
+        </select>
+      </label>
+      {children}
+      {value === "openclaw" && <span className="truncate text-[12px] text-zinc-500">answers itself; doesn&apos;t hand work to the bots</span>}
+    </div>
   );
 }

@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS teams (
     description TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_prefs (
+    chat_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL DEFAULT '',
+    effort TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS deployed_teams (
     name TEXT PRIMARY KEY COLLATE NOCASE,
     deployed_at REAL NOT NULL
@@ -225,6 +230,30 @@ class Store:
             await self.db.execute("INSERT OR IGNORE INTO deployed_teams (name, deployed_at) VALUES (?, ?)", (name, time.time()))
         else:
             await self.db.execute("DELETE FROM deployed_teams WHERE name = ?", (name,))
+        await self.db.commit()
+
+    async def chat_model(self, chat_id: str) -> str:
+        """The Manager's brain for one chat: '' (the default model), a RelayDock model, or 'openclaw'."""
+        async with self.db.execute("SELECT model FROM chat_prefs WHERE chat_id = ?", (chat_id,)) as cur:
+            row = await cur.fetchone()
+        return row["model"] if row else ""
+
+    async def set_chat_model(self, chat_id: str, model: str) -> None:
+        await self.db.execute(
+            "INSERT INTO chat_prefs (chat_id, model) VALUES (?, ?) ON CONFLICT(chat_id) DO UPDATE SET model = excluded.model",
+            (chat_id, model))
+        await self.db.commit()
+
+    async def chat_effort(self, chat_id: str) -> str:
+        """How hard the Manager's model thinks in this chat: '' (the model's own setting) or low … max."""
+        async with self.db.execute("SELECT effort FROM chat_prefs WHERE chat_id = ?", (chat_id,)) as cur:
+            row = await cur.fetchone()
+        return row["effort"] if row else ""
+
+    async def set_chat_effort(self, chat_id: str, effort: str) -> None:
+        await self.db.execute(
+            "INSERT INTO chat_prefs (chat_id, effort) VALUES (?, ?) ON CONFLICT(chat_id) DO UPDATE SET effort = excluded.effort",
+            (chat_id, effort))
         await self.db.commit()
 
     async def deployed_teams(self) -> set[str]:
