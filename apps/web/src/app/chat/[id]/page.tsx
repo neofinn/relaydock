@@ -9,9 +9,11 @@ import { Badge, ErrorText, Header, cx } from "@/components/ui";
 import { NewChatButton } from "@/components/Drawer";
 import { AttachmentChips, PlusMenu, SecretBanner, useAttachments, useSecretsIn } from "@/components/Attach";
 import { ModelSelect, useProviderModels } from "@/components/ModelSelect";
+import { EffortSelect } from "@/components/EffortSelect";
+import type { Effort } from "@/lib/effort";
 
 interface ThreadData {
-  thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
+  thread: { id: string; title: string; status: ThreadStatus; lastError: string | null; effort?: Effort | null };
   provider: { id: string; label: string; model: string } | null;
   project: { id: string; name: string; envState: string } | null;
   gatewayId: string | null;
@@ -241,6 +243,21 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
                   current={data.provider}
                   disabled={status === "running"}
                   onChanged={(err) => (err ? setError(err) : void refresh())}
+                />
+              )}
+              {data && (
+                <EffortSelect
+                  value={data.thread.effort ?? ""}
+                  disabled={status === "running"}
+                  className="shrink-0 text-zinc-500"
+                  onChange={async (e) => {
+                    try {
+                      await api(`/api/threads/${id}`, { method: "PATCH", body: { effort: e || null } });
+                      void refresh();
+                    } catch (err) {
+                      setError((err as Error).message);
+                    }
+                  }}
                 />
               )}
             </span>

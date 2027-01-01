@@ -1,4 +1,5 @@
 import "server-only";
+import { splitEffort, withEffort } from "@/lib/effort";
 import { asc, eq } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
 import { db, schema } from "./db";
@@ -105,14 +106,16 @@ export async function teamComplete(
   userId: string,
   b: { model?: string | null; system: string; messages: NeutralMessage[]; tools: { name: string; description: string; parameters: Record<string, unknown> }[] },
 ) {
-  const { pc, model } = await pickModel(userId, b.model);
+  // The team bot adds "?effort=high" to the model it asks for when the owner picked an effort for that chat.
+  const { ref, effort } = splitEffort(b.model);
+  const { pc, model } = await pickModel(userId, ref);
   const kind = pc.kind as ProviderKind;
   const key = `${pc.id}/${model}`;
   const provider = makeProvider(kind, {
     apiKey: pc.secretId ? await getSecret(userId, pc.secretId) : "",
     baseUrl: pc.baseUrl,
     model,
-    options: pc.options,
+    options: withEffort(pc.options as Record<string, unknown>, effort),
   });
   const turn = await provider.runTurn({
     system: b.system,

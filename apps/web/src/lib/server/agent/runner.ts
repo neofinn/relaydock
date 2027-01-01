@@ -1,4 +1,5 @@
 import { isChatModel } from "@/lib/models";
+import { withEffort } from "@/lib/effort";
 import { mediaSources } from "../media";
 import { listMemories } from "../memory";
 import { webToolsAvailable } from "./providers/anthropic";
@@ -281,7 +282,7 @@ async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<
     apiKey: pc.secretId ? await getSecret(thread.userId, pc.secretId) : "",
     baseUrl: pc.baseUrl,
     model: thread.model || pc.model,
-    options: pc.options,
+    options: withEffort(pc.options as Record<string, unknown>, thread.effort),
   });
 
   const ghToken = await loadGithubToken(thread.userId);

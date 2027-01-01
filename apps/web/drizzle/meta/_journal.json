@@ -78,6 +78,13 @@
       "when": 1798597429038,
       "tag": "0010_technician_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798789801091,
+      "tag": "0011_chat_effort",
+      "breakpoints": true
     }
   ]
 }

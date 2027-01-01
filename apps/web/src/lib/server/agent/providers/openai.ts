@@ -1,4 +1,5 @@
 import "server-only";
+import { openaiReasoningEffort } from "@/lib/effort";
 import OpenAI from "openai";
 import type { DisplayParts, Provider, ProviderSettings, ProviderToolCall } from "./types";
 
@@ -9,6 +10,8 @@ import type { DisplayParts, Provider, ProviderSettings, ProviderToolCall } from 
 export function openaiCompatibleProvider(s: ProviderSettings): Provider {
   const client = new OpenAI({ apiKey: s.apiKey || "not-needed", baseURL: s.baseUrl || undefined, maxRetries: 2 });
   const maxTokens = s.options.maxTokens ? Number(s.options.maxTokens) : undefined;
+  // Only when an effort was picked: some OpenAI-compatible APIs don't know the field.
+  const reasoningEffort = openaiReasoningEffort(s.options.effort);
 
   return {
     async runTurn({ system, history, tools, signal, emit }) {
@@ -26,6 +29,7 @@ export function openaiCompatibleProvider(s: ProviderSettings): Provider {
               }
             : {}),
           ...(maxTokens ? { max_tokens: maxTokens } : {}),
+          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         },
         { signal },
       );
